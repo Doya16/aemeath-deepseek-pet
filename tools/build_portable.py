@@ -2,6 +2,8 @@ import os,pathlib,subprocess,sys,shutil,json
 sys.stdout.reconfigure(encoding='utf8')
 root=pathlib.Path(__file__).resolve().parents[1]
 subprocess.run([sys.executable,str(root/'tools/package_plugin.py')],check=True)
+# The voice-command microphone helper is compiled from source into resources/voice-listener/ on every build.
+subprocess.run([sys.executable,str(root/'tools/build_mic_capture.py')],check=True)
 sys.path.insert(0,str(root))
 from aemeath_pet.paths import APP_NAME,PORTABLE_DIRNAME,VERSION
 args=[sys.executable,'-m','PyInstaller','--clean','--noconfirm','--onedir','--windowed','--name',APP_NAME,'--icon',str(root/'resources/icons/app.ico'),'--version-file',str(root/'tools/windows_version.txt'),'--paths',str(root),'--distpath',str(root/'dist'),'--workpath',str(root/'build'),'--specpath',str(root/'build')]

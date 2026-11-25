@@ -76,13 +76,15 @@ class PlaybackController:
         self.resolve=resolve; self.duration=duration; self.state='idle'; self.started=now; self.serial=0
         self.live_state='idle'; self.live_key=None; self.consumed_key=None; self.owner='live'; self.hard_deadline=None
         # speaking(serial): the line started by that entry is still being said, so its expression stays.
-        self.speaking=speaking or (lambda serial:False); self.quiet_exit=False; self.held=False
-    def enter(self,state,now,owner='interaction',hard_limit=None,held=False):
-        """held: a drag or hover kept up by the mouse, which ends it; any other entry of them ends by itself."""
-        self.state=state; self.started=now; self.owner=owner; self.serial+=1; self.quiet_exit=False; self.held=held
+        self.speaking=speaking or (lambda serial:False); self.quiet_exit=False; self.held=False; self.bounded=False
+    def enter(self,state,now,owner='interaction',hard_limit=None,held=False,bounded=False):
+        """held: a drag or hover kept up by the mouse, which ends it; any other entry of them ends by itself.
+        bounded: a command (voice or typed) whose endless loop should also end by itself after a short while."""
+        self.state=state; self.started=now; self.owner=owner; self.serial+=1; self.quiet_exit=False; self.held=held; self.bounded=bounded
         self.hard_deadline=now+hard_limit if hard_limit is not None else None
     def loose_gesture(self):
-        return self.state in GESTURES and not self.held and self.owner!='preview'
+        """Nothing like a mouse release or a new task event is coming to end this entry: it ends by itself."""
+        return self.owner!='preview' and (self.bounded or (self.state in GESTURES and not self.held))
     def deadline(self,binding):
         duration,ping=self.duration(binding['asset']); deadline=playback_seconds(binding,duration,ping)
         # Nothing but the mouse would end a loose drag or hover: give it a bounded run, at least one full cycle.

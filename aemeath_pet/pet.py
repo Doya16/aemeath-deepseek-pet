@@ -25,6 +25,8 @@ from .presets import load_defaults,default_bindings
 from .update_ui import UpdateController
 from .lock_button import LockButton
 from .pointer_mode import PointerMode
+from . import voice_commands
+from .chat_input import ChatInput
 
 SETTINGS=ROOT/'settings.json'
 STATES={
@@ -139,6 +141,12 @@ class Pet(PetRenderer,QWidget):
         self.client_lifetime=ClientLifetime()
         self.worker.client_exited.connect(self.on_client_exit)
         self.voice=VoicePlayer(ROOT,self); self.preview_audio_clip=None; self.voice.accept=self.accept_queued_line
+        # Voice and typed commands (voice_commands.py): off until the user turns them on in 设置 → 语音与对话.
+        self.said_text=''; self.said_until=0; self.chat_input=None; self.voice_heard=dict(text='',match='',label='')
+        from .bridge import discover_deepseek
+        self.voice_listener=voice_commands.VoiceListener(self,find_runner=lambda:discover_deepseek(self.options['deepseek_executable']))
+        self.voice_listener.command.connect(self.on_voice_command); self.voice_listener.heard.connect(self.on_voice_heard)
+        self.model_download=voice_commands.ModelDownload(self)
         if not offline:
             self.voice.log_path=ROOT/'voice-log.txt'
             # Shipped lines fixed by this release replace the unchanged earlier copies (never the user's own files).
@@ -187,6 +195,7 @@ class Pet(PetRenderer,QWidget):
             threading.Thread(target=self.watch_status,daemon=True).start()
             threading.Thread(target=self.watch_quota,daemon=True).start()
             self.updates.schedule()
+            QTimer.singleShot(1500,self.apply_voice_commands)
 
     def get_animation(self, aid):
         if aid not in self.cache:
@@ -476,6 +485,7 @@ class Pet(PetRenderer,QWidget):
 
     def slow_tick(self):
         self.fullscreen_guard.check();self.rest_reminder.check();self.edge_dock.update();self.slow_count+=1
+        if self.said_text and time.monotonic()>=self.said_until: self.said_text=''; self.update_layout(); self.update()
         if not self.offline and self.slow_count%60==15:self.show_due_recap()
 
     def show_due_recap(self):
@@ -545,6 +555,7 @@ class Pet(PetRenderer,QWidget):
         if hasattr(self,'bubble_window') and self.bubble_window.edge_resize.active: return self.bubble_window.edge_resize.text
         if self.presentation_previews: return '这是气泡宽度预览。\n拖动左右边缘试试看，长台词会自动换行。'
         if self.cost_text: return self.cost_text
+        if self.said_text and time.monotonic()<self.said_until: return self.said_text
         b=self.binding(self.state)
         if self.voice_bubble():
             paired=clip_bubble_text(self.voice.selected_clip)
@@ -666,6 +677,7 @@ class Pet(PetRenderer,QWidget):
         else:
             for label,state in [('摸摸头','pet'),('递一杯奶茶','feed')]:
                 action=menu.addAction(label,lambda checked=False,state=state:self.react(state)); action.setEnabled(not self.locked)
+            menu.addAction('和爱弥斯说句话…',self.open_chat)
         menu.addAction('设置…',self.open_preferences)
         fullscreen_action=menu.addAction(self.fullscreen_label(),lambda:self.set_option('fullscreen_hide',not self.options['fullscreen_hide']))
         menu.addAction('今日小结',self.show_today_recap)
@@ -699,6 +711,42 @@ class Pet(PetRenderer,QWidget):
         # Still saying this very reaction's line: let her finish it.
         if self.voice.line_state()==state and state not in ('drag','drop') and self.voice.speaking(self.controller.serial): return
         self.preview_id=None; self.override_text=''; self.controller.enter(state,time.monotonic(),'interaction',hard_limit=duration,held=held); self.tick()
+
+    def command_react(self,state):
+        """A spoken or typed command: her own reaction for that interaction, also while locked (no click is involved).
+        Endless loops end by themselves (bounded); her line, once started, is still said in full."""
+        if state not in STATES: return
+        if self.voice.line_state()==state and self.voice.speaking(self.controller.serial): return
+        self.preview_id=None; self.override_text=''; self.said_text=''
+        self.controller.enter(state,time.monotonic(),'interaction',bounded=True); self.edge_dock.reveal(); self.tick()
+
+    def say(self,text,seconds=6.0):
+        """A short reply in her bubble, e.g. for a typed line she does not know yet."""
+        self.said_text=text; self.said_until=time.monotonic()+seconds; self.edge_dock.reveal(); self.update_layout(); self.update()
+
+    def voice_options(self): return voice_commands.options(self.settings)
+
+    def set_voice_options(self,**changes):
+        saved=dict(self.settings.get('voice_commands') or {}); saved.update(changes)
+        self.settings['voice_commands']=saved; self.settings['voice_commands']=dict(voice_commands.options(self.settings))
+        ok=self.save_settings(); self.apply_voice_commands(); return ok
+
+    def apply_voice_commands(self):
+        o=self.voice_options()
+        if o['enabled']: self.voice_listener.start(voice_commands.listener_config(o,{s:STATES[s][0] for s in STATES}))
+        else: self.voice_listener.stop()
+
+    def on_voice_command(self,command): self.command_react(command['state'])
+    def on_voice_heard(self,heard): self.voice_heard=heard
+
+    def open_chat(self):
+        if self.chat_input is None: self.chat_input=ChatInput(self); self.chat_input.submitted.connect(self.on_typed)
+        self.chat_input.open()
+
+    def on_typed(self,text):
+        state=voice_commands.match_typed(text,self.voice_options())
+        if state: self.command_react(state)
+        else: self.say('这句我还不会呢……\n可以在「设置 → 语音与对话」里教我。')
 
     def preview(self,aid):
         self.override='pet'; self.preview_id=aid; self.override_text=ASSETS[aid]['name'].removesuffix('.gif')+' · 原始表情预览'
@@ -816,6 +864,7 @@ class Pet(PetRenderer,QWidget):
         self.font_families=load_fonts(ROOT); self.monitor.selected=data.get('thread','auto'); self.cache.clear(); self.animation=self.get_animation(self.binding(self.state)['asset']); self.animation_id=self.binding(self.state)['asset']
         self.set_top(bool(data.get('on_top',True))); self.save_settings(); self.clear_override(); self.apply_style(); self.apply_icon(); self.update_layout(); self.refresh_quota()
         if self.binding_editor: self.binding_editor.populate_gallery(); self.binding_editor.load_selection()
+        if not self.offline: self.apply_voice_commands()
 
     def set_pack(self,pack):
         """Switch the expression preset; interactions with a GIF chosen by hand keep it."""
@@ -880,7 +929,7 @@ class Pet(PetRenderer,QWidget):
     def shutdown(self):
         self.updates.close()
         self.stop_event.set(); self.refresh_event.set(); self.timer.stop(); self.tray.hide()
-        self.voice.stop(reason='退出'); self.save_settings()
+        self.voice.stop(reason='退出'); self.voice_listener.stop(); self.model_download.cancel(); self.save_settings()
         self.rate_client.close(); QApplication.instance().exit(0)
 
     def closeEvent(self,event):
