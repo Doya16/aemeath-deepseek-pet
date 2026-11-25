@@ -100,13 +100,17 @@ function handleSpeech(samples) {
   if (verdict.matched === 'no-wake-word' && now < wakeWindowUntil) {
     verdict = engineModule.interpret(text, {...config, requireWakeWord: false});
   }
-  if (verdict.matched !== 'command') { send({type: 'heard', match: verdict.matched, text}); return; }
+  if (verdict.matched !== 'command') {
+    // After her name but not a command: the pet may write it down for the user's own program (外部程序接口).
+    send({type: 'heard', match: verdict.matched, text, ...(verdict.matched === 'no-command' && config.requireWakeWord ? {body: verdict.body} : {})});
+    return;
+  }
   wakeWindowUntil = 0;
   if (now - lastFireAt < Number(config.cooldownSeconds || 0)) { send({type: 'heard', match: 'cooldown', text}); return; }
   lastFireAt = now;
   log(`command ${verdict.state} (${verdict.label}): ${text}`);
   send({type: 'heard', match: 'command', text, label: verdict.label});
-  send({type: 'command', id: randomUUID(), at: now, state: verdict.state, label: verdict.label, text});
+  send({type: 'command', id: randomUUID(), at: now, state: verdict.state, label: verdict.label, text, body: verdict.body});
 }
 
 /** 16-bit samples; a chunk may end between the two bytes of a sample, so an odd byte waits for the next chunk. */

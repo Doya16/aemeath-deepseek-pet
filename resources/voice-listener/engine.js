@@ -165,7 +165,7 @@ function interpret(text, options = {}) {
     }
   }
   if (best) return {matched: 'command', state: best.command.state, label: best.command.label || best.command.state, body};
-  return {matched: 'no-command'};
+  return {matched: 'no-command', body};
 }
 
 /**

@@ -125,7 +125,7 @@ class ListenerTests(unittest.TestCase):
         o=vc.options({});o['cooldown']=0;l.start(vc.listener_config(o,{'pet':'摸摸头','unknown':'等待更新'}))
         self.assertTrue(wait_for(lambda:len(commands)>=2),(states,heard))
         self.assertEqual([c['state'] for c in commands],['pet','unknown']);self.assertIn('listening',states)
-        self.assertEqual(heard[0],dict(text='今天天气不错',match='no-wake-word',label=''))
+        self.assertEqual(heard[0],dict(text='今天天气不错',match='no-wake-word',label='',body=''))
         self.assertEqual(heard[2]['match'],'wake-word-only')  # the name alone, then 「晚安」 within a few seconds
         l.stop();self.assertFalse(l.running);self.assertEqual(l.state,'off')
         log=(self.root/'voice'/'logs'/'listen.log').read_text('utf-8')
@@ -199,6 +199,8 @@ class PetTests(unittest.TestCase):
         save_atomic(self.path,dict(appearance=dict(audio_muted=True)))
         self.patch=patch.object(module,'SETTINGS',self.path);self.patch.start()
         self.pet=module.Pet(offline=True);self.pet.timer.stop();self.pet.slow_timer.stop()
+        # Never the real listener in tests: it would load the model and could open the microphone.
+        self.pet.voice_listener.find_runner=lambda:None
     def tearDown(self):
         self.pet.voice_listener.stop()
         for w in (self.pet.chat_input,self.pet.preferences):
@@ -214,7 +216,8 @@ class PetTests(unittest.TestCase):
             self.long_ago();p.tick();self.assertNotEqual((p.state,p.controller.owner),(state,'interaction'),state)
 
     def test_typed_lines_react_or_say_she_does_not_know_yet(self):
-        p=self.pet;p.on_typed('爱弥斯，递奶茶');self.assertEqual(p.state,'feed')
+        p=self.pet;p.on_typed('摸摸头');self.assertNotEqual(p.state,'pet')  # 语音指令 off: the table is not used
+        p.set_voice_options(enabled=True);p.on_typed('爱弥斯，递奶茶');self.assertEqual(p.state,'feed')
         p.on_typed('帮我写个作业');self.assertIn('还不会',p.bubble_text())
         p.said_until=time.monotonic()-1;p.slow_tick();self.assertNotIn('还不会',p.bubble_text())
 
@@ -235,7 +238,7 @@ class PetTests(unittest.TestCase):
         self.assertEqual(p.voice_heard['match'],'command')
 
     def test_the_settings_page_edits_the_table(self):
-        p=self.pet;p.open_preferences('语音与对话');page=p.preferences.voice_page
+        p=self.pet;p.open_preferences('语音指令');page=p.preferences.voice_page
         self.assertEqual(page.table.rowCount(),14);self.assertIn('没有开启',page.status.text())
         page.table.item(0,0).setText('摸摸头、举高高');self.assertEqual(p.voice_options()['commands'][0]['phrases'],['摸摸头','举高高'])
         page.table.selectRow(13);page.remove_rows();self.assertEqual(len(p.voice_options()['commands']),13)

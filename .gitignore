@@ -26,4 +26,5 @@ connection-check.json
 update-check.json
 voice-log.txt
 /resources/voice-listener/mic-capture.exe
+/interface/
 !/resources/voice-listener/vendor/pinyin-pro/dist/

@@ -1,4 +1,4 @@
-"""设置 → 语音与对话: voice commands on/off, the recognizer's state, the model download and the command table."""
+"""设置 → 语音指令: voice commands on/off, the recognizer's state, the model download and the command table."""
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QLabel,QCheckBox,QPushButton,QLineEdit,QTableWidget,QTableWidgetItem,QComboBox,QHBoxLayout,
                                QWidget,QDoubleSpinBox,QHeaderView,QAbstractItemView)
@@ -56,10 +56,6 @@ class VoicePage:
             spin=QDoubleSpinBox(); spin.setRange(low,high); spin.setSingleStep(step); spin.setDecimals(2); spin.setSuffix(suffix); spin.setKeyboardTracking(False)
             spin.setToolTip(tip); spin.valueChanged.connect(lambda v,key=key:self.save(**{key:v})); self.numbers[key]=spin; page.addRow(label,spin)
 
-        page.section('打字说话')
-        typing=QLabel('右键桌宠选「和爱弥斯说句话…」会在她脚下打开输入框。输入指令表里的说法（不用叫名字），按回车发送；她还不会的话会告诉你。')
-        typing.setWordWrap(True); page.addRow(typing)
-        open_chat=QPushButton('打开输入框'); open_chat.clicked.connect(pet.open_chat); page.addRow(open_chat)
 
         pet.voice_listener.status.connect(lambda *_:self.show_status()); pet.voice_listener.heard.connect(lambda *_:self.show_status())
         # The download reports from its own thread: queue onto the settings window's thread.
