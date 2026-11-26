@@ -15,7 +15,7 @@ class InterfacePage:
         page.section('外部程序接口')
         intro=QLabel('在本机开放一个 WebSocket / HTTP 接口，供你自己的程序连接（例如接入大语言模型、Claude Code 或 GPT-SoVITS 的脚本）：'
                      '让爱弥斯播放音频、显示字幕或文本、执行动作，并把你在打字输入框和语音里对她说的话推送给程序。'
-                     '接口只接受本机程序的连接，拒绝网页发起的请求；程序第一次连接时，桌宠会弹窗请你允许。桌宠本身不发起任何网络请求。')
+                     '接口只接受本机程序的连接，拒绝网页发起的请求；程序第一次连接时，桌宠会弹窗请你允许。接口只在本机内通信，不会让桌宠向外联网，也不需要任何模型密钥。')
         intro.setWordWrap(True); page.addRow(intro)
         self.enabled=QCheckBox('启用外部程序接口'); self.enabled.toggled.connect(self.save); page.addRow(self.enabled)
         row=QWidget(); line=QHBoxLayout(row); line.setContentsMargins(0,0,0,0)

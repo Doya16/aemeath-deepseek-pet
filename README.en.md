@@ -75,9 +75,19 @@ Images are recognised by content (artist, pack, clean name, e.g. `001-XXS01_喇�
 
 - **90 Aemeath voice lines** with subtitles, matched to the 16 interactions. A line that has started is always said in full.
 - Follows Harness tasks (thinking, reading, editing, running tools, waiting for you, done, error, paused); several sessions' completions queue up; the balance box refreshes on a click; the done float shows the turn's estimated cost and time.
-- Done float and confetti, edge docking, full-screen hide, daily recap, drink-and-stretch reminder, click-through lock.
+- Done float and confetti, edge docking (the tucked pose has its own entry in the studio, 「贴边探头」), full-screen hide, daily recap, drink-and-stretch reminder, click-through lock.
 - The Windows volume mixer shows 「爱弥斯 · DeepSeek」.
 - Signed one-click updates (Ed25519); source GitHub or a mirror for mainland China.
+
+## Optional features (off by default)
+
+**Settings → 拓展功能** holds optional features, each with its own switch, all off by default; turning one on never turns on or triggers another. Each tab has a button that opens its document (in Chinese).
+
+| Feature | What it does | Document |
+| --- | --- | --- |
+| 语音指令 (voice commands) | Offline speech recognition on this computer: say 「爱弥斯，摸摸头」 and she reacts. Needs DeepSeek Harness installed and a 230 MB model download | [voice-commands.md](docs/extensions/voice-commands.md) |
+| 外部程序接口 (external program interface) | A local WebSocket / HTTP API on 127.0.0.1: your own program (an LLM chat, GPT-SoVITS, a Claude Code hook…) can make her play audio, show subtitles and act, and receives what you say to her. Each program needs your approval on the pet the first time | [external-interface.md](docs/extensions/external-interface.md) |
+| 打字输入框 (typing bar) | A text box under her that moves with her; what you type goes to the voice command table or to the external program interface | [chat-input.md](docs/extensions/chat-input.md) |
 
 ## Credits
 

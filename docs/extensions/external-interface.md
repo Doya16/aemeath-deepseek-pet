@@ -16,7 +16,7 @@
 
 - 接口只监听本机地址 `127.0.0.1`，不接受其他电脑的连接，也拒绝网页发起的请求。
 - 程序第一次连接时，桌宠会弹窗请用户允许；允许后程序获得一个口令，之后凭口令连接。
-- 桌宠本身不发起任何网络请求，不保存模型密钥。使用哪个模型、人设和语音合成方式，以及由此产生的费用，都由外部程序负责。
+- 接口只在本机内通信，不会让桌宠向外联网；桌宠也不保存任何模型密钥。使用哪个模型、人设和语音合成方式，以及由此产生的费用，都由外部程序负责。
 
 ## 2. 启用与地址
 
@@ -85,7 +85,7 @@
 | `not_authenticated` | 401 | 没有发送 `hello`，或口令无效 |
 | `denied` | 403 | 用户拒绝授权，或 60 秒内没有答复 |
 | `forbidden` | 403 | 请求来自网页（带 `Origin` 请求头），或 `Host` 不是本机地址 |
-| `too_large` | 413 | 消息或音频超过大小上限 |
+| `too_large` | 413 | HTTP 请求体超过 32 MB，或 base64 音频解码后超过 20 MB。WebSocket 单条消息超过 32 MB 时，桌宠直接关闭该连接（关闭码 1009） |
 | `unsupported_media_type` | 415 | HTTP POST 的 `Content-Type` 不是 `application/json` |
 | `queue_full` | 429 | 队列已满，请稍后重试 |
 | `internal` | 500 | 桌宠内部错误 |
@@ -185,7 +185,7 @@
 - 响应体统一为 `{"ok": true, "code": "ok", "message": "", "data": {...}}`，HTTP 状态码见第 4 节的错误码表。
 - HTTP 不提供事件；需要事件时请使用 WebSocket。
 
-curl：
+curl（在命令提示符 cmd 中运行；Windows PowerShell 里的 `curl` 是 `Invoke-WebRequest` 的别名，请改用 `curl.exe` 或下面的 PowerShell 写法）：
 
 ```
 curl -X POST http://127.0.0.1:47920/v1/say -H "Authorization: Bearer <token>" -H "Content-Type: application/json" -d "{\"text\": \"你好\", \"action\": \"pet\"}"
@@ -201,7 +201,7 @@ Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:47920/v1/say' -Headers @{ 
 
 ## 9. 与打字输入框发送冷却的关系
 
-打字输入框的冷却方式设为“等待外部程序回复”时：用户发送的消息（`message` 事件）没有被指令表处理，输入框就暂停发送，直到桌宠接受一个满足下列任一条件的 `say` 请求：
+打字输入框的冷却方式设为“等待外部程序回复”时：用户发送的消息（`message` 事件）没有被指令表处理，并且至少有一个程序通过 WebSocket 连接着，输入框就暂停发送，直到桌宠接受一个满足下列任一条件的 `say` 请求：
 
 1. `reply_to` 等于这条消息的 `id`；
 2. 不带 `reply_to`。

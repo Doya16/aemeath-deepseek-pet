@@ -104,7 +104,7 @@ class ChatTests(PetCase):
         self.send(bar,'摸摸头');self.assertFalse(bar.cooling());self.send(bar,'递奶茶');self.assertEqual(p.state,'feed')
 
     def test_waiting_for_the_reply(self):
-        p=self.pet;p.set_interface(True);bar=self.open(cooldown='reply',reply_timeout=60)
+        p=self.pet;p.set_interface(True);p.api_listeners=lambda:['测试程序'];bar=self.open(cooldown='reply',reply_timeout=60)
         self.send(bar,'今天好累');sent=json.loads((self.root/'interface'/'messages.jsonl').read_text('utf-8').splitlines()[-1])
         self.assertTrue(bar.cooling());self.assertEqual(bar.send_button.text(),'等待回复');self.assertEqual(bar.waiting_id,sent['id'])
         self.reply(reply_to='someone-else');self.assertTrue(bar.cooling())
@@ -115,10 +115,15 @@ class ChatTests(PetCase):
         self.assertTrue(bar.cooling())  # a refused request is not a reply: the caller gets the error and can send again
 
     def test_a_reply_that_never_comes_times_out(self):
-        p=self.pet;p.set_interface(True);bar=self.open(cooldown='reply',reply_timeout=5)
+        p=self.pet;p.set_interface(True);p.api_listeners=lambda:['测试程序'];bar=self.open(cooldown='reply',reply_timeout=5)
         self.send(bar,'在吗');self.assertTrue(bar.cooling())
         bar.until=time.monotonic()-.01;bar.refresh();self.assertFalse(bar.cooling());self.assertIn('没有收到回复',bar.edit.placeholderText())
         self.send(bar,'在吗？');self.assertNotIn('没有收到回复',bar.edit.placeholderText())
+
+    def test_no_wait_and_a_hint_when_no_program_is_connected(self):
+        p=self.pet;p.set_interface(True);bar=self.open(cooldown='reply',reply_timeout=60)
+        self.send(bar,'有人吗');self.assertFalse(bar.cooling());self.assertIn('没有程序连接',p.bubble_text())
+        logged=json.loads((self.root/'interface'/'messages.jsonl').read_text('utf-8').splitlines()[-1]);self.assertEqual(logged['text'],'有人吗')
 
     def test_no_wait_when_nothing_was_handed_to_a_program(self):
         p=self.pet;p.set_interface(True);p.set_voice_options(enabled=True);bar=self.open(cooldown='reply')

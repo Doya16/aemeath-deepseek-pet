@@ -765,10 +765,12 @@ class Pet(PetRenderer,QWidget):
         o=self.voice_options(); state=voice_commands.match_typed(text,o) if o['enabled'] else None; forwarded=''
         if self.interface_on():
             record=self.api_message('typed',text,state or '')
-            if not state: forwarded=record['id']
+            # Only a program connected over WebSocket receives the message and can answer it.
+            if not state and self.api_listeners(): forwarded=record['id']
         if state: self.command_react(state)
         elif forwarded:
             c=self.chat_options(); self.say('……',c['reply_timeout'] if c['cooldown']=='reply' else 10)  # the reply comes as a say request
+        elif self.interface_on(): self.say('消息已记录，但现在没有程序连接外部程序接口，\n所以没有人回复。')
         elif not o['enabled']: self.say('打的字要交给「语音指令」或「外部程序接口」处理，\n请先在「设置 → 拓展功能」里启用其中一项。')
         else: self.say('这句我还不会呢……\n可以在「设置 → 拓展功能 → 语音指令」里教我。')
         if self.chat_input: self.chat_input.after_send(forwarded)
@@ -825,6 +827,10 @@ class Pet(PetRenderer,QWidget):
         self.api_port=o['port']
         if self.api.start(o['port']): self.interface_status=f'正在监听 127.0.0.1:{self.api.port}'
         else: self.interface_status=self.api.error
+
+    def api_listeners(self):
+        """Programs connected over WebSocket right now (they receive the 'message' events)."""
+        return self.api.connected_apps() if self.api and self.api.listening() else []
 
     def api_address(self):
         port=self.api.port if self.api and self.api.listening() else self.interface_options()['port']

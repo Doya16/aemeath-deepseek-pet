@@ -12,7 +12,7 @@ class TypingPage:
         self.prefs=prefs; self.pet=pet=prefs.pet; self.loading=True
         page.section('打字输入框')
         intro=QLabel('在桌宠下方显示一个文本输入框，跟随桌宠移动；从右键菜单「和爱弥斯说句话…」打开。输入框本身不处理消息，'
-                     '发送的消息交给另外两项功能：启用「语音指令」时与指令表匹配，启用「外部程序接口」时写入消息日志。两项都没有启用时，消息不会被处理。')
+                     '发送的消息交给另外两项功能：启用「语音指令」时与指令表匹配，启用「外部程序接口」时推送给已连接的外部程序。两项都没有启用时，消息不会被处理。')
         intro.setWordWrap(True); page.addRow(intro)
         self.enabled=QCheckBox('启用打字输入框'); self.enabled.toggled.connect(lambda v:self.save(enabled=v)); page.addRow(self.enabled)
         self.preview=QPushButton('打开输入框（预览）'); self.preview.clicked.connect(pet.open_chat); page.addRow(self.preview)
@@ -39,7 +39,7 @@ class TypingPage:
         cooldown_note=QLabel('不限制：可以连续发送。\n'
                              '固定时长：每次发送后，在设定的秒数内不能再次发送。\n'
                              '等待外部程序回复：消息交给外部程序后，等到桌宠接受它的回复再解除——say 请求的 reply_to 等于这条消息的 id，'
-                             '或 say 请求不带 reply_to。超过最长等待时间仍没有回复时自动解除。被指令表直接执行的消息、以及没有启用外部程序接口时，不需要等待。\n'
+                             '或 say 请求不带 reply_to。超过最长等待时间仍没有回复时自动解除。被指令表直接执行的消息、没有启用外部程序接口、或没有程序通过 WebSocket 连接时，不需要等待。\n'
                              '冷却期间可以继续输入，只是不能发送；输入框左侧的圆点为黄色。')
         cooldown_note.setWordWrap(True); page.addRow(cooldown_note)
         self.loading=False; self.refresh()
