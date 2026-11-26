@@ -1,11 +1,11 @@
 """打字输入框（设置 → 拓展功能 → 打字输入框）：显示在桌宠下方并随桌宠移动的文本输入框。docs/extensions/chat-input.md
 
 设置保存在 settings.json 'chat_input'，默认关闭。消息如何处理由另外两项决定：启用语音指令时与指令表匹配，
-启用外部程序接口时写入 interface/messages.jsonl。输入框占用余额框所在的位置：未显示余额框时紧贴桌宠下方，
+启用外部程序接口时推送给外部程序（message 事件）。输入框占用余额框所在的位置：未显示余额框时紧贴桌宠下方，
 显示余额框时位于余额框下方或上方（position）。发送冷却（cooldown）：
   off    不限制；
   fixed  每次发送后等待 cooldown_seconds 秒；
-  reply  消息交给外部程序后，等到对应的回复请求（reply_to 为该消息 id，或不带 reply_to）被处理，最长 reply_timeout 秒。
+  reply  消息交给外部程序后，等到桌宠接受对应的 say 请求（reply_to 为该消息 id，或不带 reply_to），最长 reply_timeout 秒。
 """
 import math,time
 from PySide6.QtCore import Qt,QTimer,Signal
@@ -131,7 +131,7 @@ class ChatInput(QWidget):
     def cooling(self): return time.monotonic()<self.until
 
     def after_send(self,forwarded_id=''):
-        """Start the cooldown for the message just sent. forwarded_id: its messages.jsonl id when an external program
+        """Start the cooldown for the message just sent. forwarded_id: its message id when an external program
         is expected to reply (外部程序接口 on and not handled by the command table)."""
         o=self.pet.chat_options(); now=time.monotonic(); self.note=''
         if o['cooldown']=='fixed': self.mode='fixed'; self.until=now+o['cooldown_seconds']; self.waiting_id=''

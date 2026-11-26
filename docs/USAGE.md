@@ -65,7 +65,7 @@
 | 标签页 | 作用 | 文档 |
 | --- | --- | --- |
 | 语音指令 | 本地离线语音识别：说「爱弥斯，摸摸头」，桌宠执行对应动作。需要安装 DeepSeek Harness（借用其识别引擎）并下载约 230 MB 的识别模型 | [voice-commands.md](extensions/voice-commands.md) |
-| 外部程序接口 | 基于本地文件与外部程序交换数据：消息写入 `interface\messages.jsonl`，外部程序向 `interface\requests\` 提交请求，让桌宠播放音频、执行动作或显示文本 | [external-interface.md](extensions/external-interface.md) |
+| 外部程序接口 | 本机 WebSocket / HTTP 接口（默认 `ws://127.0.0.1:47920/v1`）：外部程序发送 `say` 请求让她播放音频、执行动作或显示文本，并实时收到你对她说的话和播放回执；程序首次连接需在桌宠上授权 | [external-interface.md](extensions/external-interface.md) |
 | 打字输入框 | 桌宠下方的文本输入框，随桌宠移动；可设置尺寸、相对余额框的位置和发送冷却。消息交给语音指令或外部程序接口处理 | [chat-input.md](extensions/chat-input.md) |
 
 ## 喝水和久坐提醒

@@ -25,6 +25,7 @@ class VoicePlayer(QObject):
     status=Signal(str)
     prepared=Signal(int,str,str)
     changed=Signal()
+    finished=Signal(str)  # how a started line ended: 播完, 出错, 无法解码, 超时跳过, 停止
     def __init__(self,root,parent=None):
         super().__init__(parent); self.root=root; self.player=PcmPlayer(self); self.output=self.player
         self.pending=QTimer(self); self.pending.setSingleShot(True); self.pending.timeout.connect(self._play_pending)
@@ -51,6 +52,7 @@ class VoicePlayer(QObject):
             with path.open('a',encoding='utf8') as f: f.write(f"{time.strftime('%m-%d %H:%M:%S')}  {self.selected_state or '-'}  {name}  {event}\n")
         except OSError: pass
     def stop(self,fade=False,reason=''):
+        was_busy=self.busy
         if self.busy:
             if not reason:
                 try: reason=sys._getframe(1).f_code.co_name
@@ -58,7 +60,9 @@ class VoicePlayer(QObject):
             self.note('停止：'+reason)
         self.generation+=1; self.queued=None; self.busy=False; self.owner=None; self.played_at=None; self.pending.stop(); self.watchdog.stop()
         if fade: self.player.fade_out()
-        self.player.stop(); self.player.setSource(QUrl()); self.next_path=None; self.selected_clip=None; self.selected_state=None; self.selected_binding={}; self.changed.emit()
+        self.player.stop(); self.player.setSource(QUrl()); self.next_path=None; self.selected_clip=None; self.selected_state=None; self.selected_binding={}
+        if was_busy: self.finished.emit('停止')
+        self.changed.emit()
     def speaking(self,owner):
         """Whether the line being said belongs to this on-screen moment."""
         return self.busy and owner is not None and self.owner==owner
@@ -79,7 +83,7 @@ class VoicePlayer(QObject):
         # The player adds a moment of silence after each line (pcm_player.TAIL_SECONDS); it is not part of the line.
         played='未开始' if self.played_at is None else f'{min(time.monotonic()-self.played_at,length):.1f}/{length:.1f} 秒'
         self.note(f'{how}（{played}）')
-        self.busy=False; self.owner=None; self.played_at=None; self.next_path=None; self.watchdog.stop(); self.changed.emit()
+        self.busy=False; self.owner=None; self.played_at=None; self.next_path=None; self.watchdog.stop(); self.finished.emit(how); self.changed.emit()
         if self.queued:
             generation=self.generation
             QTimer.singleShot(0,lambda:self._drain(generation))

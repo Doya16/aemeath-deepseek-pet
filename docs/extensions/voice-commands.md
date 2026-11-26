@@ -77,7 +77,7 @@
 
 - 音频只在本机处理：不上传，不保存录音，也不进入 DeepSeek 对话。
 - 日志 `%USERPROFILE%\.dsh\aemeath-pet\voice\logs\listen.log` 只记录识别出的指令和错误，不记录其他话语。
-- 同时启用外部程序接口时，以唤醒词开头的语音会把转写文字写入 `interface\messages.jsonl`，供外部程序读取（见[外部程序接口](external-interface.md)）。
+- 同时启用外部程序接口时，以唤醒词开头的语音的转写文字会作为 `message` 事件推送给已连接的外部程序，并记入 `interface\messages.jsonl`（见[外部程序接口](external-interface.md)）。
 
 ## 8. 故障排查
 

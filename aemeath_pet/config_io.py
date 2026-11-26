@@ -106,7 +106,7 @@ def export_bundle(destination,settings,root,portable=False):
         if not pointer.is_file():
             for file in (runtime/'_internal').rglob('*'):
                 if file.is_file(): files[file.relative_to(runtime).as_posix()]=file
-        for name in ('README.md','MIGRATION.txt','THIRD_PARTY.txt','requirements.txt','tools/创建桌面快捷方式.cmd','tools/run_pet.py','tools/create_shortcut.ps1','tools/install_deepseek_plugin.ps1','tools/deploy.ps1','tools/examples/echo_bridge.py','一键部署.cmd'):
+        for name in ('README.md','MIGRATION.txt','THIRD_PARTY.txt','requirements.txt','tools/创建桌面快捷方式.cmd','tools/run_pet.py','tools/create_shortcut.ps1','tools/install_deepseek_plugin.ps1','tools/deploy.ps1','tools/examples/echo_bridge.py','tools/examples/pet_api_client.py','tools/examples/say.py','一键部署.cmd'):
             if (root/name).is_file(): files[name]=root/name
         for name in ('package.json','index.js','state.js','cordis.patch.yml','dsh-aemeath-pet-0.1.0.tgz'):
             path=root/'integrations/deepseek'/name

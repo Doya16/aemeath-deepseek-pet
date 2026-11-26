@@ -26,7 +26,7 @@ class PetCase(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.root=pathlib.Path(self.temp.name);path=self.root/'settings.json'
         save_atomic(path,dict(appearance=dict(audio_muted=True)))
-        self.patches=[patch.object(module,'SETTINGS',path),patch.object(api,'FOLDER',self.root/'interface')]
+        self.patches=[patch.object(module,'SETTINGS',path),patch.object(api,'FOLDER',self.root/'interface'),patch.object(api,'DEFAULT_PORT',0)]
         for p in self.patches:p.start()
         self.pet=module.Pet(offline=True);self.pet.timer.stop();self.pet.slow_timer.stop();self.pet.request_timer.stop()
         self.pet.voice_listener.find_runner=lambda:None
@@ -34,6 +34,7 @@ class PetCase(unittest.TestCase):
         self.pet.show();self.app.processEvents()
     def tearDown(self):
         self.mock.stop()
+        if self.pet.api: self.pet.api.stop()
         for w in (self.pet.chat_input,self.pet.preferences,self.pet.doc_viewer):
             if w:w.hide();w.deleteLater()
         self.pet.voice_listener.stop();self.pet.voice.stop();self.pet.hide()
@@ -44,11 +45,9 @@ class PetCase(unittest.TestCase):
         p=self.pet;p.set_chat_options(enabled=True,**options);p.open_chat();self.app.processEvents();return p.chat_input
     def top(self,bar):return bar.y()-self.pet.y()
     def send(self,bar,text):bar.edit.setPlainText(text);bar.send()
-    def requests(self):
-        folder=self.root/'interface'/'requests';folder.mkdir(parents=True,exist_ok=True);return folder
-    def reply(self,name,**request):
-        (self.requests()/name).write_text(json.dumps(dict(text='好的',**request),ensure_ascii=False),'utf-8')
-        self.pet.request_until=0;self.pet.voice.busy=False;self.pet.check_requests()
+    def reply(self,**request):
+        """An external program's say request, as the local server would pass it on."""
+        return self.pet.api_say('测试程序',dict(dict(text='好的'),**request))
 
 
 class ChatTests(PetCase):
@@ -108,11 +107,12 @@ class ChatTests(PetCase):
         p=self.pet;p.set_interface(True);bar=self.open(cooldown='reply',reply_timeout=60)
         self.send(bar,'今天好累');sent=json.loads((self.root/'interface'/'messages.jsonl').read_text('utf-8').splitlines()[-1])
         self.assertTrue(bar.cooling());self.assertEqual(bar.send_button.text(),'等待回复');self.assertEqual(bar.waiting_id,sent['id'])
-        self.reply('1.json',reply_to='someone-else');self.assertTrue(bar.cooling())
-        self.reply('2.json',reply_to=sent['id']);self.assertFalse(bar.cooling());self.assertEqual(bar.send_button.text(),'发送')
-        self.send(bar,'再来');self.reply('3.json');self.assertFalse(bar.cooling())  # a request without reply_to also ends it
-        self.send(bar,'还有');(self.requests()/'4.json').write_text('{"action":"dance"}','utf-8');self.pet.request_until=0;self.pet.check_requests()
-        self.assertFalse(bar.cooling())  # a rejected reply ends it too
+        self.reply(reply_to='someone-else');self.assertTrue(bar.cooling())
+        self.reply(reply_to=sent['id']);self.assertFalse(bar.cooling());self.assertEqual(bar.send_button.text(),'发送')
+        self.send(bar,'再来');self.reply();self.assertFalse(bar.cooling())  # a request without reply_to also ends it
+        self.send(bar,'还有')
+        with self.assertRaises(api.ApiError): self.reply(action='dance')
+        self.assertTrue(bar.cooling())  # a refused request is not a reply: the caller gets the error and can send again
 
     def test_a_reply_that_never_comes_times_out(self):
         p=self.pet;p.set_interface(True);bar=self.open(cooldown='reply',reply_timeout=5)
