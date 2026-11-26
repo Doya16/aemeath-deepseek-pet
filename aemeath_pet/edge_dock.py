@@ -117,7 +117,8 @@ class EdgeDock:
 
     def busy(self):
         p=self.pet;reminder=getattr(p,'rest_reminder',None)
-        return (p.underMouse() or p.drag_offset is not None or p.notification is not None or p.voice.busy
+        chat=getattr(p,'chat_input',None)
+        return (p.underMouse() or p.drag_offset is not None or p.notification is not None or p.voice.busy or bool(chat and chat.shown)
                 or bool(p.cost_text) or bool(reminder and reminder.active))
 
     def away(self):

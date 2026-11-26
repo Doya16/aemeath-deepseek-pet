@@ -26,7 +26,7 @@ from .update_ui import UpdateController
 from .lock_button import LockButton
 from .pointer_mode import PointerMode
 from . import voice_commands,pet_interface
-from .chat_input import ChatInput
+from .chat_input import ChatInput,options as chat_input_options
 
 SETTINGS=ROOT/'settings.json'
 STATES={
@@ -141,15 +141,15 @@ class Pet(PetRenderer,QWidget):
         self.client_lifetime=ClientLifetime()
         self.worker.client_exited.connect(self.on_client_exit)
         self.voice=VoicePlayer(ROOT,self); self.preview_audio_clip=None; self.voice.accept=self.accept_queued_line
-        # Voice and typed commands (voice_commands.py): off until the user turns them on in 设置 → 语音指令.
-        self.said_text=''; self.said_until=0; self.chat_input=None; self.voice_heard=dict(text='',match='',label='')
+        # Voice and typed commands (voice_commands.py): off until the user turns them on in 设置 → 拓展功能 → 语音指令.
+        self.said_text=''; self.said_until=0; self.chat_input=None; self.doc_viewer=None; self.voice_heard=dict(text='',match='',label='')
         from .bridge import discover_deepseek
         self.voice_listener=voice_commands.VoiceListener(self,find_runner=lambda:discover_deepseek(self.options['deepseek_executable']))
         self.voice_listener.command.connect(self.on_voice_command); self.voice_listener.heard.connect(self.on_voice_heard)
         self.model_download=voice_commands.ModelDownload(self)
-        # 外部程序接口 (pet_interface.py): interface/said.jsonl and interface/trigger/, only while turned on.
-        self.silent_serial=-1; self.round_until=0; self.round_playing=False; self.round_status=''
-        self.trigger_timer=QTimer(self); self.trigger_timer.setInterval(250); self.trigger_timer.timeout.connect(self.check_trigger); self.trigger_timer.start()
+        # 外部程序接口 (pet_interface.py): interface/messages.jsonl and the interface/requests/ queue, only while enabled.
+        self.silent_serial=-1; self.request_until=0; self.request_playing=False; self.interface_status=''
+        self.request_timer=QTimer(self); self.request_timer.setInterval(250); self.request_timer.timeout.connect(self.check_requests); self.request_timer.start()
         if not offline:
             self.voice.log_path=ROOT/'voice-log.txt'
             # Shipped lines fixed by this release replace the unchanged earlier copies (never the user's own files).
@@ -717,7 +717,7 @@ class Pet(PetRenderer,QWidget):
     def command_react(self,state,silent=False):
         """A spoken or typed command: her own reaction for that interaction, also while locked (no click is involved).
         Endless loops end by themselves (bounded); her line, once started, is still said in full.
-        silent: only the expression, because what she says comes with it (a round from interface/trigger)."""
+        silent: only the expression, because what she says comes with it (a request from interface/requests)."""
         if state not in STATES: return
         if self.voice.line_state()==state and self.voice.speaking(self.controller.serial): return
         self.preview_id=None; self.override_text=''; self.said_text=''
@@ -742,82 +742,110 @@ class Pet(PetRenderer,QWidget):
         else: self.voice_listener.stop()
 
     def on_voice_command(self,command):
-        if self.interface_on(): pet_interface.record_said(pet_interface.FOLDER,'voice',command.get('body') or command['text'],command['state'])
+        if self.interface_on(): pet_interface.record_message(pet_interface.FOLDER,'voice',command.get('body') or command['text'],command['state'])
         self.command_react(command['state'])
 
     def on_voice_heard(self,heard):
         self.voice_heard=heard
         # Her name and then something that is not a command: written down for the user's own program to answer.
-        if heard.get('match')=='no-command' and heard.get('body') and self.interface_on(): pet_interface.record_said(pet_interface.FOLDER,'voice',heard['body'])
+        if heard.get('match')=='no-command' and heard.get('body') and self.interface_on(): pet_interface.record_message(pet_interface.FOLDER,'voice',heard['body'])
 
     def open_chat(self):
-        if self.chat_input is None: self.chat_input=ChatInput(self); self.chat_input.submitted.connect(self.on_typed)
+        if self.chat_input is None:
+            self.chat_input=ChatInput(self); self.chat_input.submitted.connect(self.on_typed); self.size_changed.connect(self.chat_input.follow)
         self.chat_input.open()
 
     def on_typed(self,text):
-        """A line from the typing bar: a command plays at once; with the 外部程序接口 on, every line is also written down."""
-        # The command table belongs to 语音指令: with only the 外部程序接口 on, a typed line is just written down.
-        o=self.voice_options(); state=voice_commands.match_typed(text,o) if o['enabled'] else None
+        """A message from the typing bar. 语音指令 on: matched against the command table. 外部程序接口 on: written to
+        messages.jsonl, and one that no command handled waits for the external program's reply (the send cooldown)."""
+        # The command table belongs to 语音指令: with only the 外部程序接口 on, a message is only written down.
+        o=self.voice_options(); state=voice_commands.match_typed(text,o) if o['enabled'] else None; forwarded=''
         if self.interface_on():
-            try: pet_interface.record_said(pet_interface.FOLDER,'typed',text,state or '')
-            except OSError as error: self.round_status=f'写不进 said.jsonl：{error}'
+            try:
+                record=pet_interface.record_message(pet_interface.FOLDER,'typed',text,state or '')
+                if not state: forwarded=record['id']
+            except OSError as error: self.interface_status=f'无法写入 {pet_interface.MESSAGES}：{error}'
         if state: self.command_react(state)
-        elif self.interface_on(): self.say('……',10)  # the user's own program answers through interface/trigger
-        elif not o['enabled']: self.say('打的字要交给「语音指令」或「外部程序接口」，\n请先在设置里打开其中一个。')
-        else: self.say('这句我还不会呢……\n可以在「设置 → 语音指令」里教我。')
+        elif forwarded:
+            c=self.chat_options(); self.say('……',c['reply_timeout'] if c['cooldown']=='reply' else 10)  # the reply comes as a request
+        elif self.interface_on(): self.say('消息没有写入接口目录，\n请查看「设置 → 拓展功能 → 外部程序接口」。')
+        elif not o['enabled']: self.say('打的字要交给「语音指令」或「外部程序接口」处理，\n请先在「设置 → 拓展功能」里启用其中一项。')
+        else: self.say('这句我还不会呢……\n可以在「设置 → 拓展功能 → 语音指令」里教我。')
+        if self.chat_input: self.chat_input.after_send(forwarded)
+
+    def show_doc(self,name):
+        """Open a document from docs/ (e.g. 'extensions/chat-input.md') in the pet's own viewer."""
+        from .doc_viewer import DocViewer
+        if self.doc_viewer is None: self.doc_viewer=DocViewer(self)
+        self.doc_viewer.show_doc(name)
 
     def interface_on(self): return pet_interface.enabled(self.settings)
 
-    def typing_on(self): return pet_interface.typing_enabled(self.settings)
+    def chat_options(self): return chat_input_options(self.settings)
 
-    def set_typing(self,on):
-        self.settings['external_interface']=dict(self.settings.get('external_interface') or {},typing=bool(on))
-        if not on and self.chat_input: self.chat_input.hide()
-        return self.save_settings()
+    def typing_on(self): return self.chat_options()['enabled']
+
+    def set_chat_options(self,**changes):
+        saved=self.chat_options(); saved.update(changes); self.settings['chat_input']=chat_input_options(dict(chat_input=saved))
+        ok=self.save_settings()
+        if self.chat_input:
+            if self.typing_on(): self.chat_input.apply_options()
+            else: self.chat_input.hide()
+            self.update_layout()  # a new position or size moves the slot under her
+        return ok
+
+    def set_typing(self,on): return self.set_chat_options(enabled=bool(on))
 
     def set_interface(self,on):
-        self.settings['external_interface']=dict(self.settings.get('external_interface') or {},enabled=bool(on))
+        if 'chat_input' not in self.settings: self.settings['chat_input']=self.chat_options()  # keeps an older build's typing switch
+        self.settings['external_interface']=dict(enabled=bool(on))
         if on:
-            try: (pet_interface.FOLDER/'trigger').mkdir(parents=True,exist_ok=True)
-            except OSError as error: self.round_status=f'无法创建接口文件夹：{error}'
+            try: (pet_interface.FOLDER/pet_interface.REQUESTS).mkdir(parents=True,exist_ok=True)
+            except OSError as error: self.interface_status=f'无法创建接口目录：{error}'
         return self.save_settings()
 
-    def check_trigger(self):
-        """Fire the next round from interface/trigger/, one at a time, never over a line she is still saying."""
-        if not self.interface_on() or self.voice.busy or self.controller.owner=='preview' or time.monotonic()<self.round_until: return
-        rounds=pet_interface.pending(pet_interface.FOLDER/'trigger')
-        if not rounds: return
-        path=rounds[0]
+    def check_requests(self):
+        """Process the next request in interface/requests/, one at a time, never over a line she is still saying."""
+        if not self.interface_on() or self.voice.busy or self.controller.owner=='preview' or time.monotonic()<self.request_until: return
+        queue=pet_interface.pending(pet_interface.FOLDER/pet_interface.REQUESTS)
+        if not queue: return
+        path=queue[0]
         try:
-            shot=pet_interface.load_round(path,pet_interface.FOLDER,STATES)
+            request=pet_interface.load_request(path,pet_interface.FOLDER,STATES)
         except (OSError,ValueError) as error:
-            pet_interface.reject(path,pet_interface.FOLDER,str(error)); self.round_status=f'拒绝 {path.name}：{error}'; return
+            reply_to=getattr(error,'reply_to','')
+            reason=str(error) if isinstance(error,ValueError) else f'无法读取文件（{error}）'
+            pet_interface.reject(path,pet_interface.FOLDER,reason,reply_to); self.interface_status=f'已拒绝 {path.name}：{reason}'
+            if self.chat_input: self.chat_input.reply_arrived(reply_to)
+            return
         try: path.unlink()
         except OSError: pass
-        self.fire_round(shot); pet_interface.log_round(pet_interface.FOLDER,path.name,'fired')
-        self.round_status=f'已开火 {path.name}'
+        self.play_request(request); pet_interface.log_result(pet_interface.FOLDER,path.name,'accepted',reply_to=request['reply_to'])
+        parts=[label for key,label in (('audio','音频'),('action','动作 '+request['action']),('subtitle','字幕'),('text','文本')) if request[key]]
+        self.interface_status=f"已处理 {path.name}（{'、'.join(parts)}）"
+        if self.chat_input: self.chat_input.reply_arrived(request['reply_to'])
 
-    def fire_round(self,shot):
-        words=shot['subtitle'] or shot['text']; now=time.monotonic()
-        if shot['action']: self.command_react(shot['action'],silent=bool(shot['audio'] or words))
+    def play_request(self,request):
+        words=request['subtitle'] or request['text']; now=time.monotonic()
+        if request['action']: self.command_react(request['action'],silent=bool(request['audio'] or words))
         if self.said_text=='……': self.said_text=''
-        self.round_until=now+.3
-        if shot['audio']:
-            clip=dict(file=shot['audio'],subtitle=words,title='',enabled=True)
+        self.request_until=now+.3
+        if request['audio']:
+            clip=dict(file=request['audio'],subtitle=words,title='',enabled=True)
             binding=dict(self.binding(self.state),audio_clips=[clip],audio_enabled=True,audio_policy='entry',audio_delay=0.0,audio_avoid_repeat=False)
-            owner=self.controller.serial if shot['action'] else None
-            played=self.voice.trigger('round',binding,dict(self.options,audio_cooldown=0),owner=owner)
+            owner=self.controller.serial if request['action'] else None
+            played=self.voice.trigger('request',binding,dict(self.options,audio_cooldown=0),owner=owner)
             if played:
-                self.round_playing=True
+                self.request_playing=True
                 if words: self.say(words,600)
                 return
         if words:
-            seconds=min(30.0,max(3.0,len(words)/4)); self.say(words,seconds); self.round_until=now+seconds
+            seconds=min(30.0,max(3.0,len(words)/4)); self.say(words,seconds); self.request_until=now+seconds
 
     def on_voice_changed(self):
-        # A round's subtitle stays while its audio plays and goes with it.
-        if self.round_playing and not self.voice.busy:
-            self.round_playing=False
+        # A request's subtitle stays while its audio plays and goes with it.
+        if self.request_playing and not self.voice.busy:
+            self.request_playing=False
             if self.said_until-time.monotonic()>60: self.said_text=''; self.said_until=0
         if hasattr(self,'bubble_window'): self.update_layout(); self.update()
 
@@ -962,12 +990,15 @@ class Pet(PetRenderer,QWidget):
         if hasattr(self,'bubble_window'):
             self.update_bubble()
             if getattr(self,'position_ready',False) and self.screen_area()!=getattr(self,'layout_area',None): QTimer.singleShot(0,self.update_layout)
+        if getattr(self,'chat_input',None) is not None: self.chat_input.place()  # the typing bar moves with her
         super().moveEvent(event)
     def showEvent(self,event):
         self.update_bubble(); super().showEvent(event)
     def hideEvent(self,event):
         self.quota_resize.finish()
-        self.bubble_window.hide(); super().hideEvent(event)
+        self.bubble_window.hide()
+        if getattr(self,'chat_input',None) is not None: self.chat_input.hide()
+        super().hideEvent(event)
 
     def screen_area(self):
         dock=getattr(self,'edge_dock',None)
@@ -1002,7 +1033,9 @@ class Pet(PetRenderer,QWidget):
     def shutdown(self):
         self.updates.close()
         self.stop_event.set(); self.refresh_event.set(); self.timer.stop(); self.tray.hide()
-        self.trigger_timer.stop(); self.voice.stop(reason='退出'); self.voice_listener.stop(); self.model_download.cancel(); self.save_settings()
+        self.request_timer.stop()
+        if self.chat_input: self.chat_input.hide()
+        self.voice.stop(reason='退出'); self.voice_listener.stop(); self.model_download.cancel(); self.save_settings()
         self.rate_client.close(); QApplication.instance().exit(0)
 
     def closeEvent(self,event):

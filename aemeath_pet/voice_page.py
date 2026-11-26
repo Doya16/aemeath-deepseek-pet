@@ -1,4 +1,4 @@
-"""设置 → 语音指令: voice commands on/off, the recognizer's state, the model download and the command table."""
+"""设置 → 拓展功能 → 语音指令：启用开关、识别器状态、模型下载、唤醒词与指令表、识别参数。说明见 docs/extensions/voice-commands.md。"""
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QLabel,QCheckBox,QPushButton,QLineEdit,QTableWidget,QTableWidgetItem,QComboBox,QHBoxLayout,
                                QWidget,QDoubleSpinBox,QHeaderView,QAbstractItemView)
@@ -6,37 +6,42 @@ from . import voice_commands
 from .binding_editor import TRIGGERS
 
 ACTIONS=[(TRIGGERS[s][0],s) for s in voice_commands.STATES]
+DOC='extensions/voice-commands.md'
 MIC_HINT='请在 Windows 设置 → 隐私和安全性 → 麦克风 里允许桌面应用使用麦克风，并检查默认录音设备。'
 STATUS={
-    'off':'语音指令没有开启。',
-    'starting':'正在启动语音监听…',
-    'loading-model':'正在加载识别模型，第一次需要几秒…',
-    'listening':'正在听。对着麦克风说「爱弥斯，摸摸头」试试。',
-    'restarting':'语音监听意外退出，正在重新启动…',
+    'off':'未启用。',
+    'starting':'正在启动语音监听进程…',
+    'loading-model':'正在加载识别模型（首次加载需要几秒）…',
+    'listening':'监听中。可以说「爱弥斯，摸摸头」测试。',
+    'restarting':'语音监听进程意外退出，正在重新启动…',
 }
-HEARD={'command':'→ {label}','no-wake-word':'（没有叫她的名字）','wake-word-only':'（叫了名字，等你说指令）','no-command':'（不是指令表里的说法）','cooldown':'（离上一条指令太近）'}
+HEARD={'command':'→ 执行「{label}」','no-wake-word':'（未检测到唤醒词，已忽略）','wake-word-only':'（只有唤醒词，等待指令）','no-command':'（指令表中没有匹配的短语）','cooldown':'（距上一条指令太近，已忽略）'}
 
 
 class VoicePage:
     def __init__(self,prefs,page):
         self.prefs=prefs; self.pet=pet=prefs.pet; self.loading=True
         page.section('语音指令')
-        intro=QLabel('对着麦克风说「爱弥斯，摸摸头」，她会用自己的动作、台词和字幕回应。识别全部在这台电脑上完成：不联网，不发给任何模型，也不进入 DeepSeek 对话；不是指令的话不会写进任何文件。')
+        intro=QLabel('使用本地离线语音识别控制桌宠：先说唤醒词（她的名字），再说指令表中的短语，例如「爱弥斯，摸摸头」，桌宠执行对应的动作，'
+                     '并播放该动作自带的台词和字幕。音频只在本机处理，不上传、不保存，也不进入 DeepSeek 对话；日志只记录识别出的指令和错误。')
         intro.setWordWrap(True); page.addRow(intro)
-        self.enabled=QCheckBox('开启语音指令（开启后麦克风保持打开）'); self.enabled.toggled.connect(lambda v:self.save(enabled=v)); page.addRow(self.enabled)
-        self.status=QLabel(); self.status.setObjectName('settingsLabel'); self.status.setWordWrap(True); page.addRow('现在',self.status)
+        self.enabled=QCheckBox('启用语音指令（启用期间持续占用麦克风）'); self.enabled.toggled.connect(lambda v:self.save(enabled=v)); page.addRow(self.enabled)
+        self.status=QLabel(); self.status.setObjectName('settingsLabel'); self.status.setWordWrap(True); page.addRow('运行状态',self.status)
         row=QWidget(); line=QHBoxLayout(row); line.setContentsMargins(0,0,0,0)
         self.model=QLabel(); self.model.setWordWrap(True); line.addWidget(self.model,1)
         self.download=QPushButton('下载识别模型'); self.download.setMaximumWidth(260); self.download.clicked.connect(self.toggle_download); line.addWidget(self.download)
         page.addRow('识别模型',row)
-        note=QLabel('识别模型是 FunAudioLLM 的 SenseVoice（k2-fsa/sherpa-onnx 转换版，约 230 MB），点按钮才会下载：先走 hf-mirror 镜像，不行再走 Hugging Face，下载后逐个校验。用过 DeepSeek Harness 语音输入的，会直接用那里已有的模型。识别引擎借用 DeepSeek Harness 自带的，不用另外安装；Harness 不需要开着。')
+        note=QLabel('识别模型：SenseVoice（FunAudioLLM 发布，k2-fsa/sherpa-onnx 的 int8 量化版本，约 230 MB）。需要手动点击下载：'
+                    '优先使用 hf-mirror 镜像，失败时改用 Hugging Face，下载后逐个校验 SHA-256。如果 DeepSeek Harness 的语音输入已经下载过同一模型，直接复用。'
+                    '识别引擎使用 DeepSeek Harness 自带的 sherpa-onnx 运行时，不需要另外安装，也不需要 Harness 处于打开状态。')
         note.setWordWrap(True); page.addRow(note)
+        doc=QPushButton('查看说明文档'); doc.clicked.connect(lambda:pet.show_doc(DOC)); page.addRow(doc)
 
-        page.section('名字与指令')
-        self.wake=QLineEdit(); self.wake.setPlaceholderText('爱弥斯、小爱'); self.wake.editingFinished.connect(self.save_wake); page.addRow('怎么叫她',self.wake)
-        wake_note=QLabel('用顿号或逗号隔开。识别常把名字写成同音字（爱米斯、艾迷斯……），这些都能认出来，也可以自己加。'); wake_note.setWordWrap(True); page.addRow(wake_note)
-        self.require=QCheckBox('必须先叫她的名字（推荐，避免平时说话误触发）'); self.require.toggled.connect(lambda v:self.save(require_wake_word=v)); page.addRow(self.require)
-        self.table=QTableWidget(0,2); self.table.setHorizontalHeaderLabels(['说法（用顿号或逗号隔开）','她的动作'])
+        page.section('唤醒词与指令表')
+        self.wake=QLineEdit(); self.wake.setPlaceholderText('爱弥斯、小爱'); self.wake.editingFinished.connect(self.save_wake); page.addRow('唤醒词',self.wake)
+        wake_note=QLabel('多个唤醒词用顿号或逗号分隔。匹配时按拼音比较，识别结果中的同音字（如「爱米斯」「艾迷斯」）也能匹配。'); wake_note.setWordWrap(True); page.addRow(wake_note)
+        self.require=QCheckBox('必须以唤醒词开头（推荐，可以减少误触发）'); self.require.toggled.connect(lambda v:self.save(require_wake_word=v)); page.addRow(self.require)
+        self.table=QTableWidget(0,2); self.table.setHorizontalHeaderLabels(['短语（用顿号或逗号分隔）','动作'])
         self.table.horizontalHeader().setSectionResizeMode(0,QHeaderView.ResizeMode.Stretch); self.table.horizontalHeader().setSectionResizeMode(1,QHeaderView.ResizeMode.ResizeToContents)
         self.table.verticalHeader().setVisible(False); self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setMinimumHeight(360); self.table.itemChanged.connect(lambda _:self.save_table()); page.addRow(self.table)
@@ -44,15 +49,16 @@ class VoicePage:
         for text,slot in (('添加一条',self.add_row),('删除选中的',self.remove_rows),('恢复默认指令表',self.reset_table)):
             button=QPushButton(text); button.clicked.connect(slot); line.addWidget(button)
         line.addStretch(1); page.addRow(buttons)
-        table_note=QLabel('说法里的字和听到的话逐字比；四个字以上的说法允许听错一个字，语音还能认同音字（磨磨→摸摸）。「拖动中」和「鼠标停留」也能用，播一小会儿就自己回来。改完立即生效。')
+        table_note=QLabel('匹配规则：识别结果去掉唤醒词后，包含某行的任一短语即匹配该行；四个字及以上的短语允许一个字不同；语音输入还会按拼音比较同音字（如「磨磨」匹配「摸摸」）。'
+                          '打字输入框发送的消息不需要唤醒词。「拖动中」「鼠标停留」等持续动作播放几秒后自动结束。修改立即生效。')
         table_note.setWordWrap(True); page.addRow(table_note)
 
-        page.section('识别细节')
+        page.section('识别参数')
         self.numbers={}
         for key,label,low,high,step,suffix,tip in (
-            ('vad_threshold','听声音的门槛',.2,.9,.05,'','环境吵、经常被别的声音触发就调高（0.5–0.8）；说话常常没反应就调低。'),
-            ('min_silence','停顿多久算说完',.1,1.5,.05,' 秒','调小反应更快，但容易把一句话切成两段。'),
-            ('cooldown','两条指令最短间隔',0,30,.5,' 秒','避免一句话被认成连续两次。')):
+            ('vad_threshold','语音检测阈值',.2,.9,.05,'','语音活动检测（VAD）的灵敏度。环境噪声大、误触发多时调高（0.5–0.8）；说话经常没有反应时调低。'),
+            ('min_silence','断句静音时长',.1,1.5,.05,' 秒','停顿超过这个时长即视为一句话结束。数值越小响应越快，但可能把一句话分成两段。'),
+            ('cooldown','指令最短间隔',0,30,.5,' 秒','两条指令之间的最短时间，防止同一句话被重复执行。')):
             spin=QDoubleSpinBox(); spin.setRange(low,high); spin.setSingleStep(step); spin.setDecimals(2); spin.setSuffix(suffix); spin.setKeyboardTracking(False)
             spin.setToolTip(tip); spin.valueChanged.connect(lambda v,key=key:self.save(**{key:v})); self.numbers[key]=spin; page.addRow(label,spin)
 
@@ -86,9 +92,9 @@ class VoicePage:
     def show_model(self):
         if self.pet.model_download.running: self.download.setText('取消下载'); return
         folder=voice_commands.model_dir()
-        if folder is None: self.model.setText(f'还没有下载（约 {voice_commands.MODEL_BYTES/1048576:.0f} MB）。'); self.download.setText('下载识别模型'); self.download.setVisible(True)
+        if folder is None: self.model.setText(f'未下载（约 {voice_commands.MODEL_BYTES/1048576:.0f} MB）。'); self.download.setText('下载识别模型'); self.download.setVisible(True)
         else:
-            self.model.setText('已就绪'+('（用的是 DeepSeek Harness 语音输入的模型）。' if folder==voice_commands.HARNESS_MODEL else '。'))
+            self.model.setText('已就绪'+('（复用 DeepSeek Harness 语音输入的模型）。' if folder==voice_commands.HARNESS_MODEL else '。'))
             self.download.setVisible(False)
 
     def show_status(self):
@@ -99,7 +105,7 @@ class VoicePage:
         if state=='mic-error': text+='\n'+MIC_HINT
         heard=self.pet.voice_heard
         if state=='listening' and heard.get('text'):
-            text+=f"\n最近听到：「{heard['text']}」"+HEARD.get(heard.get('match',''),'').format(label=heard.get('label',''))
+            text+=f"\n最近识别：「{heard['text']}」"+HEARD.get(heard.get('match',''),'').format(label=heard.get('label',''))
         self.status.setText(text)
 
     # Saving.

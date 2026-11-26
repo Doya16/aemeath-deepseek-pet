@@ -7,7 +7,7 @@ pet through its stdin/stdout, writes no transcripts to disk, and stops when the 
 
 Commands map phrases to the pet's own interactions. A typed line uses the same table without the name in front.
 Settings live in settings.json under 'voice_commands' (off by default: the microphone never opens unasked); the page is
-设置 → 语音指令. The 外部程序接口 (pet_interface.py) is a separate feature with its own switch.
+设置 → 拓展功能 → 语音指令. The 外部程序接口 (pet_interface.py) is a separate feature with its own switch.
 """
 import hashlib,json,math,os,pathlib,re,threading,time,unicodedata,urllib.error,urllib.request
 from PySide6.QtCore import QObject,QProcess,QProcessEnvironment,QTimer,Signal

@@ -239,7 +239,7 @@ class PetTests(unittest.TestCase):
 
     def test_the_settings_page_edits_the_table(self):
         p=self.pet;p.open_preferences('语音指令');page=p.preferences.voice_page
-        self.assertEqual(page.table.rowCount(),14);self.assertIn('没有开启',page.status.text())
+        self.assertEqual(page.table.rowCount(),14);self.assertIn('未启用',page.status.text())
         page.table.item(0,0).setText('摸摸头、举高高');self.assertEqual(p.voice_options()['commands'][0]['phrases'],['摸摸头','举高高'])
         page.table.selectRow(13);page.remove_rows();self.assertEqual(len(p.voice_options()['commands']),13)
         page.reset_table();self.assertEqual(len(p.voice_options()['commands']),14)
