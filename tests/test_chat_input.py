@@ -143,16 +143,7 @@ class ChatTests(PetCase):
 
 
 class ExtensionsTabTests(PetCase):
-    """The 拓展功能 tab of the settings window."""
-    def test_one_tab_with_a_sub_tab_per_feature(self):
-        p=self.pet;p.open_preferences('打字输入框');d=p.preferences
-        self.assertIn('拓展功能',[d.tabs.tabText(i) for i in range(d.tabs.count())])
-        for title in ('语音指令','外部程序接口','打字输入框','对话模型'):self.assertNotIn(title,[d.tabs.tabText(i) for i in range(d.tabs.count())])
-        self.assertEqual([d.extension_tabs.tabText(i) for i in range(d.extension_tabs.count())],['语音指令','外部程序接口','打字输入框','对话模型'])
-        self.assertIs(d.tabs.currentWidget(),d.extensions);self.assertEqual(d.extension_tabs.currentIndex(),2)
-        d.select_page('语音指令');self.assertEqual(d.extension_tabs.currentIndex(),0)
-        d.select_page('字体与大小');self.assertEqual(d.tabs.tabText(d.tabs.currentIndex()),'字体与大小')
-
+    """The feature pages inside the 拓展功能 center (the center itself: test_extension_center.py)."""
     def test_the_typing_page_saves_and_previews(self):
         p=self.pet;p.open_preferences('打字输入框');page=p.preferences.typing_page
         self.assertFalse(page.enabled.isChecked());self.assertFalse(page.preview.isEnabled())
@@ -174,15 +165,6 @@ class ExtensionsTabTests(PetCase):
             p.show_doc(name);self.app.processEvents();viewer=p.doc_viewer
             self.assertTrue(viewer.isVisible());heading=text.splitlines()[0][2:]
             self.assertIn(heading,viewer.windowTitle());self.assertIn(heading,viewer.browser.toPlainText())
-        for index in range(d.extension_tabs.count()):
-            words=' '.join(label.text() for label in d.extension_tabs.widget(index).findChildren(QLabel))
-            self.assertFalse([w for w in METAPHORS if w in words],d.extension_tabs.tabText(index))
-
-    def test_no_sideways_scrolling_on_the_sub_tabs(self):
-        p=self.pet;p.open_preferences('语音指令');d=p.preferences;d.show();self.app.processEvents()
-        for index in range(d.extension_tabs.count()):
-            d.extension_tabs.setCurrentIndex(index);self.app.processEvents();page=d.extension_tabs.widget(index)
-            self.assertIsInstance(page,QScrollArea);self.assertEqual(page.horizontalScrollBar().maximum(),0,d.extension_tabs.tabText(index))
 
 
 if __name__=='__main__':unittest.main()

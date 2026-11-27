@@ -81,7 +81,7 @@ Images are recognised by content (artist, pack, clean name, e.g. `001-XXS01_喇�
 
 ## Optional features (off by default)
 
-**Settings → 拓展功能** holds optional features, each with its own switch, all off by default; turning one on never turns on or triggers another. Each tab has a button that opens its document (in Chinese).
+**Settings → 拓展功能** lists the optional features, all off by default. Pick one to read its introduction, demo and developer document (in Chinese), install it, and adjust it on its 设置 tab. When a feature needs another one (the chat model needs the typing bar or voice commands), installing or switching it on asks before turning that one on too.
 
 | Feature | What it does | Document |
 | --- | --- | --- |

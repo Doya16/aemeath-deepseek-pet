@@ -37,7 +37,7 @@ def imported_credit(root):
 class Preferences(QDialog):
     def __init__(self,pet,catalog,assets,root):
         super().__init__(None); self.pet=pet; self.loading=True; self.controls={}; self.buttons=[]; self.previews={}; self.color_buttons={}
-        self.setWindowTitle(AUDIO_SESSION_NAME+' · 设置'); self.setWindowIcon(pet.icon); self.resize(1040,780); self.setMinimumSize(760,560)
+        self.setWindowTitle(AUDIO_SESSION_NAME+' · 设置'); self.setWindowIcon(pet.icon); self.resize(1040,780); self.setMinimumSize(840,560)  # 拓展功能: the feature list beside the widest settings page
         layout=QVBoxLayout(self); layout.setContentsMargins(20,18,20,18)
         title=QLabel('把陪伴调整成你喜欢的样子'); title.setObjectName('settingsTitle'); layout.addWidget(title)
         self.tabs=QTabWidget(); layout.addWidget(self.tabs,1)
@@ -112,20 +112,21 @@ class Preferences(QDialog):
         row,self.audio_dir=self.path_control('audio_directory','选择音频目录',directory=True); voice.addRow('音频目录',row)
         stop=QPushButton('停止当前声音'); stop.clicked.connect(lambda:pet.voice.stop(reason='停止当前声音')); voice.addRow(stop)
         note=QLabel('表情会等台词说完再切换：单次播放的 GIF 停在最后一帧，循环的继续循环。台词一旦开始就会完整说完：说话时点她、双击、拖动或递奶茶，动作照常，只是这次不出声，原来的台词继续；动作结束后，这句台词的表情会回来，直到说完。任务进度变化时表情立即切换，正在说的台词继续说完。等候中的台词如果对应的表情已经结束，就不再补播。多会话完成提醒依次播放；思考默认每轮只播一次。只有主动试听、停止声音、静音和全屏隐藏会中断台词。'); note.setWordWrap(True); voice.addRow(note)
-        # 拓展功能: optional features (community requests and later additions), each on its own sub-tab with its own
-        # switch, all off by default; turning one on never turns on or triggers another.
+        # 拓展功能: optional features (community requests and later additions), all off by default, listed in the
+        # extension center (extension_center.py). One switch each; a feature that needs another asks before switching it on.
         from .voice_page import VoicePage
         from .interface_page import InterfacePage
         from .typing_page import TypingPage
         from .chat_model_page import ChatModelPage
-        self.extensions=QWidget(); box=QVBoxLayout(self.extensions); box.setContentsMargins(0,10,0,0); box.setSpacing(8)
-        extensions_note=QLabel('可选功能，默认全部关闭。每项功能有独立的开关和设置，启用其中一项不会启用或触发其他项。')
-        extensions_note.setObjectName('settingsNote'); extensions_note.setWordWrap(True); box.addWidget(extensions_note)
-        self.extension_tabs=QTabWidget(); box.addWidget(self.extension_tabs,1); self.tabs.addTab(self.extensions,'拓展功能')
+        from .extension_center import ExtensionCenter
+        self.extensions=ExtensionCenter(self); self.tabs.addTab(self.extensions,'拓展功能')
         self.voice_page=VoicePage(self,self.extension_tab('语音指令'))
         self.interface_page=InterfacePage(self,self.extension_tab('外部程序接口'))
         self.typing_page=TypingPage(self,self.extension_tab('打字输入框'))
         self.chat_model_page=ChatModelPage(self,self.extension_tab('对话模型'))
+        # On and off is the center's switch (with its dependency checks), not a second one on each settings page.
+        for page in (self.voice_page,self.interface_page,self.typing_page,self.chat_model_page):
+            page.enabled.setVisible(False); page.enabled.toggled.connect(lambda _:self.extensions.refresh())
         transfer=self.tab('保存与迁移')
         transfer.section('保存')
         note=QLabel('修改会自动保存。你也可以立即保存快照，或把 GIF、字体、已绑定音频和配置一起打包。便携包还包含 Windows 运行程序。'); note.setWordWrap(True); transfer.addRow(note)
@@ -230,27 +231,26 @@ class Preferences(QDialog):
     def preview(self,mode):
         view=CardPreview(self.pet,mode); self.previews[mode]=view; return view
     def select_page(self,title):
-        """A top-level tab, or a sub-tab of 拓展功能 by its own title."""
+        """A top-level tab, or a 拓展功能 feature by its name (opens its 设置 tab)."""
         for index in range(self.tabs.count()):
             if self.tabs.tabText(index)==title: self.tabs.setCurrentIndex(index); return
-        for index in range(self.extension_tabs.count()):
-            if self.extension_tabs.tabText(index)==title:
-                self.tabs.setCurrentWidget(self.extensions); self.extension_tabs.setCurrentIndex(index); return
+        from .extensions import TITLES
+        if title in TITLES: self.tabs.setCurrentWidget(self.extensions); self.extensions.select(TITLES[title],'设置')
     def pages(self):
         """Every settings page, with the 拓展功能 sub-tabs in place of their container."""
         result=[]
         for index in range(self.tabs.count()):
             widget=self.tabs.widget(index)
-            result+=[self.extension_tabs.widget(i) for i in range(self.extension_tabs.count())] if widget is self.extensions else [widget]
+            result+=list(self.extensions.settings_pages.values()) if widget is self.extensions else [widget]
         return result
     def current_page(self):
         widget=self.tabs.currentWidget()
-        return self.extension_tabs.currentWidget() if widget is self.extensions else widget
+        return self.extensions.current_widget() if widget is self.extensions else widget
 
     def tab(self,title):
         page=Page(); self.tabs.addTab(page.scroll,title); return page
     def extension_tab(self,title):
-        page=Page(); self.extension_tabs.addTab(page.scroll,title); return page
+        page=Page(); self.extensions.add_settings(title,page.scroll); return page
     def install_bridge(self):
         from .integration_setup import install
         self.status.setText('正在安装连接插件…')
@@ -290,7 +290,7 @@ class Preferences(QDialog):
         self.refresh_threads(); self.size_control.refresh(); self.editor.update_timing(); self.paint_color_buttons()
         self.order.set_state(self.pet.options['turn_cost_order'].split(','),{k:self.pet.options['turn_cost_show_'+k] for k in ('cost','time')})
         self.connection_status.setText('当前数据目录：'+str(self.pet.monitor.home)); self.loading=False
-        self.voice_page.refresh(); self.interface_page.refresh(); self.typing_page.refresh(); self.chat_model_page.refresh()
+        self.voice_page.refresh(); self.interface_page.refresh(); self.typing_page.refresh(); self.chat_model_page.refresh(); self.extensions.refresh()
         for combo in self.findChildren(QComboBox):widen(combo)
     def refresh_threads(self):
         selected=self.pet.monitor.selected; self.sessions.blockSignals(True); self.sessions.clear(); self.sessions.addItem('自动跟随最近活动（推荐）','auto')

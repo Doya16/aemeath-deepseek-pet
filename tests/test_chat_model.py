@@ -273,7 +273,7 @@ class PetTests(unittest.TestCase):
 
     def test_settings_page(self):
         p=self.pet; p.open_preferences(); self.app.processEvents(); d=p.preferences
-        self.assertEqual([d.extension_tabs.tabText(i) for i in range(d.extension_tabs.count())],['语音指令','外部程序接口','打字输入框','对话模型'])
+        d.select_page('对话模型'); self.assertEqual(d.extensions.current,'chat_model')
         page=d.chat_model_page; self.assertFalse(page.enabled.isChecked()); self.assertIn('还没有保存',page.key_state.text())
         page.key.setText(KEY); page.save_key(); self.assertEqual(page.key.text(),''); self.assertIn('sk-…cdef',page.key_state.text())
         page.base_url.setText(self.fake.url); page.base_url.editingFinished.emit(); page.model.setEditText('fake-model'); page.save_model()
@@ -287,9 +287,7 @@ class PetTests(unittest.TestCase):
         page.persona.setPlainText('你是测试人设'); page.save_persona(); self.assertEqual(p.chat_model_options()['persona'],'你是测试人设')
         page.reset_persona(); self.assertNotIn('persona',p.settings['chat_model'])
         page.clear_key(); self.assertFalse(chat_model.has_key())
-        index=[d.extension_tabs.tabText(i) for i in range(d.extension_tabs.count())].index('对话模型')
-        d.extension_tabs.setCurrentIndex(index); self.app.processEvents(); scroll=d.extension_tabs.widget(index)
-        self.assertIsInstance(scroll,QScrollArea); self.assertEqual(scroll.horizontalScrollBar().maximum(),0)
+        scroll=d.current_page(); self.assertIs(scroll,d.extensions.settings_page('chat_model')); self.assertIsInstance(scroll,QScrollArea)
 
 
 if __name__=='__main__': unittest.main()

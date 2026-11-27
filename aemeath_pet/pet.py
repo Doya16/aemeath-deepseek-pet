@@ -25,7 +25,7 @@ from .presets import load_defaults,default_bindings
 from .update_ui import UpdateController
 from .lock_button import LockButton
 from .pointer_mode import PointerMode
-from . import voice_commands,pet_interface,chat_model
+from . import voice_commands,pet_interface,chat_model,extensions
 from .chat_input import ChatInput,options as chat_input_options
 
 SETTINGS=ROOT/'settings.json'
@@ -807,6 +807,39 @@ class Pet(PetRenderer,QWidget):
         return ok
 
     def set_typing(self,on): return self.set_chat_options(enabled=bool(on))
+
+    # 拓展功能 (设置 → 拓展功能, extension_center.py): one switch per feature and what 安装 downloads.
+    def extension_enabled(self,ext_id): return extensions.enabled(self.settings,ext_id)
+
+    def set_extension_enabled(self,ext_id,on):
+        on=bool(on)
+        if ext_id=='voice': return self.set_voice_options(enabled=on)
+        if ext_id=='chat_model': return self.set_chat_model_options(enabled=on)
+        if ext_id=='interface': return self.set_interface(on)
+        if ext_id=='typing': return self.set_typing(on)
+        raise KeyError(ext_id)
+
+    def set_extension_installed(self,ext_id,on):
+        extensions.set_installed(self.settings,ext_id,on); return self.save_settings()
+
+    def extension_downloaded(self,ext_id):
+        return voice_commands.model_dir() is not None if ext_id=='voice' else True
+
+    def own_download(self,ext_id):
+        """Files 安装 downloaded into the pet's own folder (the voice model reused from DeepSeek Harness is not ours)."""
+        return ext_id=='voice' and voice_commands.complete(voice_commands.MODEL_HOME)
+
+    def start_extension_download(self,ext_id):
+        if ext_id=='voice' and not self.model_download.running: return self.model_download.start()
+        return False
+
+    def remove_extension_download(self,ext_id):
+        """卸载: delete the pet's own copy of what was downloaded; never DeepSeek Harness's model."""
+        if ext_id!='voice': return False
+        import shutil
+        folder=voice_commands.MODEL_HOME
+        if not folder.is_dir() or folder.name!='sensevoice': return False
+        shutil.rmtree(folder,ignore_errors=True); return not folder.exists()
 
     # 对话模型 (设置 → 拓展功能 → 对话模型, docs/extensions/chat-model.md).
     def chat_model_options(self): return chat_model.options(self.settings)
