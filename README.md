@@ -126,7 +126,8 @@
 | --- | --- | --- |
 | 语音指令 | 本地离线语音识别：说「爱弥斯，摸摸头」，她执行对应动作。需要装有 DeepSeek Harness，并下载约 230 MB 的识别模型 | [语音指令](docs/extensions/voice-commands.md) |
 | 外部程序接口 | 本机 WebSocket / HTTP 接口：你自己的程序（例如接入大语言模型、GPT-SoVITS 或 Claude Code 的脚本）可以让她播放音频、显示字幕、做动作，并收到你对她说的话。程序第一次连接时需要你在桌宠上允许 | [外部程序接口](docs/extensions/external-interface.md) |
-| 打字输入框 | 桌宠下方的输入框，随桌宠移动；打的字交给语音指令或外部程序接口处理 | [打字输入框](docs/extensions/chat-input.md) |
+| 打字输入框 | 桌宠下方的输入框，随桌宠移动；打的字交给语音指令、对话模型或外部程序接口处理 | [打字输入框](docs/extensions/chat-input.md) |
+| 对话模型 | 填入你自己的 API Key（DeepSeek、Gemini 或其他兼容 OpenAI 格式的接口），她用这个模型回复你打的字。对话记录独立保存，和 DeepSeek 的会话互不影响；按服务商价格消耗你自己的额度 | [对话模型](docs/extensions/chat-model.md) |
 
 ## 一键更新
 

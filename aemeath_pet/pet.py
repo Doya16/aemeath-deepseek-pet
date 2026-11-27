@@ -25,7 +25,7 @@ from .presets import load_defaults,default_bindings
 from .update_ui import UpdateController
 from .lock_button import LockButton
 from .pointer_mode import PointerMode
-from . import voice_commands,pet_interface
+from . import voice_commands,pet_interface,chat_model
 from .chat_input import ChatInput,options as chat_input_options
 
 SETTINGS=ROOT/'settings.json'
@@ -142,6 +142,8 @@ class Pet(PetRenderer,QWidget):
         self.worker.client_exited.connect(self.on_client_exit)
         self.voice=VoicePlayer(ROOT,self); self.preview_audio_clip=None; self.voice.accept=self.accept_queued_line
         # Voice and typed commands (voice_commands.py): off until the user turns them on in 设置 → 拓展功能 → 语音指令.
+        # 对话模型: the worker service, the message waiting for its reply, recent finished tasks (only sent when include_tasks is on).
+        self.chat_service=None; self.chat_waiting=None; self.chat_tasks=collections.deque(maxlen=chat_model.TASK_NOTES); self.chat_status=''
         self.said_text=''; self.said_until=0; self.chat_input=None; self.doc_viewer=None; self.voice_heard=dict(text='',match='',label='')
         from .bridge import discover_deepseek
         self.voice_listener=voice_commands.VoiceListener(self,find_runner=lambda:discover_deepseek(self.options['deepseek_executable']))
@@ -326,6 +328,7 @@ class Pet(PetRenderer,QWidget):
                 if estimate: self.daily.add_cost(event.get('ended'),estimate['amount'])
             if event.get('state') in ('done','error','paused') and identity not in self.notification_seen:
                 self.notification_seen.add(identity); self.notifications.append(dict(event))
+                self.chat_tasks.append(dict(state=event.get('state'),title=event.get('title',''),time=time.time()))
         # Polling may first observe reading/writing after the initial thinking
         # event. Offer the start notice once as soon as this turn is discovered.
         if not self.notification and not self.notifications and status.get('active') and not status.get('stale') and self.binding('thinking')['audio_policy']=='turn':
@@ -750,8 +753,12 @@ class Pet(PetRenderer,QWidget):
 
     def on_voice_heard(self,heard):
         self.voice_heard=heard
-        # Her name and then something that is not a command: written down for the user's own program to answer.
-        if heard.get('match')=='no-command' and heard.get('body') and self.interface_on(): self.api_message('voice',heard['body'])
+        # Her name and then something that is not a command: answered by 对话模型 when it is on, and written down for
+        # the user's own program when the interface is on.
+        if heard.get('match')!='no-command' or not heard.get('body'): return
+        model=self.chat_model_on(); record=None
+        if self.interface_on(): record=self.api_message('voice',heard['body'],answered_by='chat_model' if model else '')
+        if model: self.ask_model(heard['body'],'voice',record['id'] if record else '')
 
     def open_chat(self):
         if self.chat_input is None:
@@ -759,19 +766,22 @@ class Pet(PetRenderer,QWidget):
         self.chat_input.open()
 
     def on_typed(self,text):
-        """A message from the typing bar. 语音指令 on: matched against the command table. 外部程序接口 on: written to
-        messages.jsonl, and one that no command handled waits for the external program's reply (the send cooldown)."""
+        """A message from the typing bar. 语音指令 on: matched against the command table. 对话模型 on: a message no command
+        handled is answered by the model. 外部程序接口 on: written to messages.jsonl and sent to connected programs; when the
+        model does not answer it, it waits for the external program's reply (the send cooldown)."""
         # The command table belongs to 语音指令: with only the 外部程序接口 on, a message is only written down.
-        o=self.voice_options(); state=voice_commands.match_typed(text,o) if o['enabled'] else None; forwarded=''
+        o=self.voice_options(); state=voice_commands.match_typed(text,o) if o['enabled'] else None; forwarded=''; record=None
+        model=not state and self.chat_model_on()
         if self.interface_on():
-            record=self.api_message('typed',text,state or '')
+            record=self.api_message('typed',text,state or '',answered_by='chat_model' if model else '')
             # Only a program connected over WebSocket receives the message and can answer it.
-            if not state and self.api_listeners(): forwarded=record['id']
+            if not state and not model and self.api_listeners(): forwarded=record['id']
         if state: self.command_react(state)
+        elif model: forwarded=self.ask_model(text,'typed',record['id'] if record else '')
         elif forwarded:
             c=self.chat_options(); self.say('……',c['reply_timeout'] if c['cooldown']=='reply' else 10)  # the reply comes as a say request
         elif self.interface_on(): self.say('消息已记录，但现在没有程序连接外部程序接口，\n所以没有人回复。')
-        elif not o['enabled']: self.say('打的字要交给「语音指令」或「外部程序接口」处理，\n请先在「设置 → 拓展功能」里启用其中一项。')
+        elif not o['enabled']: self.say('打的字要交给「语音指令」「对话模型」或「外部程序接口」处理，\n请先在「设置 → 拓展功能」里启用其中一项。')
         else: self.say('这句我还不会呢……\n可以在「设置 → 拓展功能 → 语音指令」里教我。')
         if self.chat_input: self.chat_input.after_send(forwarded)
 
@@ -797,6 +807,69 @@ class Pet(PetRenderer,QWidget):
         return ok
 
     def set_typing(self,on): return self.set_chat_options(enabled=bool(on))
+
+    # 对话模型 (设置 → 拓展功能 → 对话模型, docs/extensions/chat-model.md).
+    def chat_model_options(self): return chat_model.options(self.settings)
+
+    def chat_model_on(self): return self.chat_model_options()['enabled']
+
+    def set_chat_model_options(self,**changes):
+        saved=dict(self.settings.get('chat_model') or {}); saved.update(changes)
+        result=chat_model.options(dict(chat_model=saved))
+        # The shipped persona is not copied into the settings, so a later version's wording reaches everyone who kept it.
+        if result['persona']==chat_model.DEFAULT_PERSONA: result.pop('persona')
+        self.settings['chat_model']=result
+        if not result['enabled'] and self.chat_service and self.chat_service.busy: self.cancel_chat('对话模型已关闭')
+        return self.save_settings()
+
+    def ask_model(self,text,source='typed',message_id=''):
+        """Send one message to the model. Returns the id her reply will carry (the typing bar waits for it), or ''."""
+        o=self.chat_model_options()
+        if self.chat_service is None:
+            from .chat_service import ChatService
+            self.chat_service=ChatService(self); self.chat_service.finished.connect(self.on_chat_finished)
+        if self.chat_service.busy:
+            self.say('上一句我还在想，等我回答完再聊吧。',4); return ''
+        key=chat_model.load_key()
+        if not key:
+            self.say('还没有填写对话模型的 API Key，\n请到「设置 → 拓展功能 → 对话模型」里填写。',8); return ''
+        note=chat_model.task_note(self.live_status,self.chat_tasks) if o['include_tasks'] else ''
+        messages=chat_model.build_messages(o,chat_model.load_history(),text,note)
+        message_id=message_id or pet_interface.make_message(source,text)['id']
+        self.chat_waiting=dict(id=message_id,text=str(text)[:chat_model.MAX_TEXT],source=source)
+        self.chat_service.start('reply',lambda:chat_model.complete(o,key,messages),message_id=message_id)
+        self.chat_status='正在等待模型回复…'; self.say('……',o['timeout']+5)
+        return message_id
+
+    def cancel_chat(self,reason):
+        if self.chat_service: self.chat_service.cancel()
+        waiting=self.chat_waiting; self.chat_waiting=None
+        if self.said_text=='……': self.said_text=''; self.update_layout(); self.update()
+        if waiting and self.chat_input: self.chat_input.reply_arrived(waiting['id'])
+        self.chat_status=reason
+
+    def on_chat_finished(self,result):
+        if result.get('kind')!='reply': return
+        waiting=self.chat_waiting or dict(id=result.get('message_id',''),text='',source='typed'); self.chat_waiting=None
+        if self.said_text=='……': self.said_text=''
+        if self.chat_input: self.chat_input.reply_arrived(waiting['id'])
+        if not result['ok']:
+            self.chat_status='出错：'+result['message']; self.say('对话模型出错了：\n'+result['message'],10)
+            if self.api: self.api.broadcast('chat.failed',dict(reply_to=waiting['id'],code=result['code'],message=result['message']))
+            return
+        reply=result['result']; text,action=chat_model.parse_reply(reply['content'])
+        history=chat_model.load_history(); stamp=pet_interface.now()
+        if waiting['text']:
+            history+=[dict(role='user',content=waiting['text'],time=stamp),dict(role='assistant',content=reply['content'][:2000],time=stamp)]
+        try: chat_model.save_history(history)
+        except OSError as error: self.chat_status=f'对话记录无法保存：{error}'
+        if action: self.command_react(action,silent=True)  # before say(): a reaction clears the bubble text
+        if text:
+            low,high,rate=pet_interface.TEXT_SECONDS; self.say(text,min(high,max(low,len(text)/rate)))
+        usage=reply['usage']
+        used=f"{usage['prompt_tokens']} + {usage['completion_tokens']} = {usage.get('total_tokens',usage['prompt_tokens']+usage['completion_tokens'])} tokens" if 'prompt_tokens' in usage and 'completion_tokens' in usage else '服务没有返回用量'
+        self.chat_status=f"{pet_interface.now()[11:16]} 收到回复（{reply['model']}，{used}）"
+        if self.api: self.api.broadcast('chat.reply',dict(reply_to=waiting['id'],text=text,action=action,model=reply['model'],usage=usage))
 
     # 外部程序接口: settings and the local server.
     def interface_options(self): return pet_interface.options(self.settings)
@@ -897,9 +970,11 @@ class Pet(PetRenderer,QWidget):
         return dict(state=state,label=self.state_title(state),title=status.get('title',''),active=bool(status.get('active')),
                     message=status.get('message','') if self.show_notes else '')
 
-    def api_message(self,source,text,command=''):
-        """A message from the user to her: logged in messages.jsonl and sent to connected programs as 'message'."""
+    def api_message(self,source,text,command='',answered_by=''):
+        """A message from the user to her: logged in messages.jsonl and sent to connected programs as 'message'.
+        answered_by 'chat_model': the built-in 对话模型 replies to it, so a connected program need not."""
         record=pet_interface.make_message(source,text,command)
+        if answered_by: record['answered_by']=answered_by
         try: pet_interface.append_line(pet_interface.FOLDER/pet_interface.MESSAGES,record,pet_interface.LOG_LIMIT)
         except OSError as error: self.interface_status=f'无法写入 {pet_interface.MESSAGES}：{error}'
         if self.api: self.api.broadcast('message',record)
@@ -1166,6 +1241,7 @@ class Pet(PetRenderer,QWidget):
         self.request_timer.stop()
         if self.api: self.api.stop()
         if self.chat_input: self.chat_input.hide()
+        if self.chat_service: self.chat_service.cancel()
         self.voice.stop(reason='退出'); self.voice_listener.stop(); self.model_download.cancel(); self.save_settings()
         self.rate_client.close(); QApplication.instance().exit(0)
 

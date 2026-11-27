@@ -21,7 +21,7 @@ MAX_BODY=32*1024*1024
 SOCKET_TIMEOUT=15_000
 DENY_COOLDOWN=60_000
 REQUESTS=('say','clear','status')
-EVENTS=('message','speech.started','speech.finished','speech.failed','speech.dropped','task.state')
+EVENTS=('message','speech.started','speech.finished','speech.failed','speech.dropped','task.state','chat.reply','chat.failed')
 STATUS={'ok':200,'bad_json':400,'bad_request':400,'unknown_type':400,'not_found':404,'not_authenticated':401,'denied':403,
         'forbidden':403,'too_large':413,'unsupported_media_type':415,'queue_full':429,'timeout':408,'internal':500}
 REASONS={200:'OK',400:'Bad Request',401:'Unauthorized',403:'Forbidden',404:'Not Found',408:'Request Timeout',413:'Payload Too Large',

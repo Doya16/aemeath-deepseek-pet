@@ -27,7 +27,7 @@
 | 查看金额 | 桌宠底部余额条；悬停看明细；右键刷新余额 |
 | 随 Harness 自动启动 | 设置 → 连接 DeepSeek |
 | 换贴边藏起时的表情 | 交互工作室 → 贴边探头（没设置时沿用「鼠标停留」的表情） |
-| 语音指令、外部程序接口、打字输入框 | 设置 → 拓展功能（默认全部关闭） |
+| 语音指令、外部程序接口、打字输入框、对话模型 | 设置 → 拓展功能（默认全部关闭） |
 | 保存、导入或导出便携包 | 设置 → 保存与迁移 |
 
 支持 GIF、动画 WebP、PNG、JPG/JPEG；语音支持 WAV、MP3、OGG、FLAC、M4A、AAC；字体支持 TTF、OTF、TTC。
@@ -68,7 +68,8 @@
 | --- | --- | --- |
 | 语音指令 | 本地离线语音识别：说「爱弥斯，摸摸头」，桌宠执行对应动作。需要安装 DeepSeek Harness（借用其识别引擎）并下载约 230 MB 的识别模型 | [voice-commands.md](extensions/voice-commands.md) |
 | 外部程序接口 | 本机 WebSocket / HTTP 接口（默认 `ws://127.0.0.1:47920/v1`）：外部程序发送 `say` 请求让她播放音频、执行动作或显示文本，并实时收到你对她说的话和播放回执；程序首次连接需在桌宠上授权 | [external-interface.md](extensions/external-interface.md) |
-| 打字输入框 | 桌宠下方的文本输入框，随桌宠移动；可设置尺寸、相对余额框的位置和发送冷却。消息交给语音指令或外部程序接口处理 | [chat-input.md](extensions/chat-input.md) |
+| 打字输入框 | 桌宠下方的文本输入框，随桌宠移动；可设置尺寸、相对余额框的位置和发送冷却。消息交给语音指令、对话模型或外部程序接口处理 | [chat-input.md](extensions/chat-input.md) |
+| 对话模型 | 用你自己的 API Key 调用兼容 OpenAI 格式的模型接口（DeepSeek、Gemini 等），由模型回复你打的字；可设置人设、记忆轮数，可选让她知道任务进度。API Key 加密保存在本机，不随配置导出 | [chat-model.md](extensions/chat-model.md) |
 
 ## 喝水和久坐提醒
 

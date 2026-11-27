@@ -6,7 +6,7 @@ from aemeath_pet import chat_input,pet_interface as api
 from aemeath_pet import pet as module
 from aemeath_pet.config_io import save_atomic
 
-DOCS={'voice_page':'extensions/voice-commands.md','interface_page':'extensions/external-interface.md','typing_page':'extensions/chat-input.md'}
+DOCS={'voice_page':'extensions/voice-commands.md','interface_page':'extensions/external-interface.md','typing_page':'extensions/chat-input.md','chat_model_page':'extensions/chat-model.md'}
 METAPHORS=('弹药','扳机','开火','装填')
 
 
@@ -147,8 +147,8 @@ class ExtensionsTabTests(PetCase):
     def test_one_tab_with_a_sub_tab_per_feature(self):
         p=self.pet;p.open_preferences('打字输入框');d=p.preferences
         self.assertIn('拓展功能',[d.tabs.tabText(i) for i in range(d.tabs.count())])
-        for title in ('语音指令','外部程序接口','打字输入框'):self.assertNotIn(title,[d.tabs.tabText(i) for i in range(d.tabs.count())])
-        self.assertEqual([d.extension_tabs.tabText(i) for i in range(d.extension_tabs.count())],['语音指令','外部程序接口','打字输入框'])
+        for title in ('语音指令','外部程序接口','打字输入框','对话模型'):self.assertNotIn(title,[d.tabs.tabText(i) for i in range(d.tabs.count())])
+        self.assertEqual([d.extension_tabs.tabText(i) for i in range(d.extension_tabs.count())],['语音指令','外部程序接口','打字输入框','对话模型'])
         self.assertIs(d.tabs.currentWidget(),d.extensions);self.assertEqual(d.extension_tabs.currentIndex(),2)
         d.select_page('语音指令');self.assertEqual(d.extension_tabs.currentIndex(),0)
         d.select_page('字体与大小');self.assertEqual(d.tabs.tabText(d.tabs.currentIndex()),'字体与大小')

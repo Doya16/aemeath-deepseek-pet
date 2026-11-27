@@ -27,5 +27,6 @@ update-check.json
 voice-log.txt
 /resources/voice-listener/mic-capture.exe
 /interface/
+/chat/
 !/resources/voice-listener/vendor/pinyin-pro/dist/
 /tools/examples/.token-*

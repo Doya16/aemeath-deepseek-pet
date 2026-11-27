@@ -117,6 +117,7 @@ class Preferences(QDialog):
         from .voice_page import VoicePage
         from .interface_page import InterfacePage
         from .typing_page import TypingPage
+        from .chat_model_page import ChatModelPage
         self.extensions=QWidget(); box=QVBoxLayout(self.extensions); box.setContentsMargins(0,10,0,0); box.setSpacing(8)
         extensions_note=QLabel('可选功能，默认全部关闭。每项功能有独立的开关和设置，启用其中一项不会启用或触发其他项。')
         extensions_note.setObjectName('settingsNote'); extensions_note.setWordWrap(True); box.addWidget(extensions_note)
@@ -124,6 +125,7 @@ class Preferences(QDialog):
         self.voice_page=VoicePage(self,self.extension_tab('语音指令'))
         self.interface_page=InterfacePage(self,self.extension_tab('外部程序接口'))
         self.typing_page=TypingPage(self,self.extension_tab('打字输入框'))
+        self.chat_model_page=ChatModelPage(self,self.extension_tab('对话模型'))
         transfer=self.tab('保存与迁移')
         transfer.section('保存')
         note=QLabel('修改会自动保存。你也可以立即保存快照，或把 GIF、字体、已绑定音频和配置一起打包。便携包还包含 Windows 运行程序。'); note.setWordWrap(True); transfer.addRow(note)
@@ -288,7 +290,7 @@ class Preferences(QDialog):
         self.refresh_threads(); self.size_control.refresh(); self.editor.update_timing(); self.paint_color_buttons()
         self.order.set_state(self.pet.options['turn_cost_order'].split(','),{k:self.pet.options['turn_cost_show_'+k] for k in ('cost','time')})
         self.connection_status.setText('当前数据目录：'+str(self.pet.monitor.home)); self.loading=False
-        self.voice_page.refresh(); self.interface_page.refresh(); self.typing_page.refresh()
+        self.voice_page.refresh(); self.interface_page.refresh(); self.typing_page.refresh(); self.chat_model_page.refresh()
         for combo in self.findChildren(QComboBox):widen(combo)
     def refresh_threads(self):
         selected=self.pet.monitor.selected; self.sessions.blockSignals(True); self.sessions.clear(); self.sessions.addItem('自动跟随最近活动（推荐）','auto')

@@ -162,12 +162,14 @@
 
 | `name` | `data` | 发送时机 |
 | --- | --- | --- |
-| `message` | `id`、`time`、`source`（`typed` 打字 / `voice` 语音）、`text`、`command` | 用户在打字输入框发送一条消息，或启用语音指令时说了一句以唤醒词开头的话（`text` 已去掉唤醒词）。`command` 非空表示指令表已执行对应动作，外部程序通常只需回复 `command` 为空的消息 |
+| `message` | `id`、`time`、`source`（`typed` 打字 / `voice` 语音）、`text`、`command` | 用户在打字输入框发送一条消息，或启用语音指令时说了一句以唤醒词开头的话（`text` 已去掉唤醒词）。`command` 非空表示指令表已执行对应动作，外部程序通常只需回复 `command` 为空的消息。启用「对话模型」时，由模型回复的消息带有 `answered_by: "chat_model"`，外部程序不需要再回复 |
 | `speech.started` | `request_id`、`reply_to`、`app`、`queue`、`audio`（是否在播放音频） | 一个请求开始执行 |
 | `speech.finished` | `request_id`、`reply_to`、`app`、`queue`、`audio` | 一个请求执行完毕（音频播放完毕，或文字显示时间结束） |
 | `speech.failed` | `request_id`、`reply_to`、`app`、`queue`、`reason` | 音频无法解码、播放出错、没有按时播完，或被停止（静音、停止当前声音、试听、全屏隐藏） |
 | `speech.dropped` | `request_id`、`reply_to`、`app`、`queue`、`reason` | 请求未执行就被丢弃（`clear`、设置页清空、关闭接口） |
 | `task.state` | `state`、`label`、`title`、`active`、`message` | DeepSeek 任务状态变化。`message`（任务进度说明）只在「设置 → 桌面与声音 → 气泡显示已公开的任务进度」开启时提供 |
+| `chat.reply` | `reply_to`、`text`、`action`、`model`、`usage` | 启用「对话模型」时，模型回复了一条消息；桌宠已经显示了回复，见 [对话模型](chat-model.md) 第 9 节 |
+| `chat.failed` | `reply_to`、`code`、`message` | 启用「对话模型」时，请求模型出错 |
 
 `speech.*` 事件会发给所有连接，外部程序可以用 `app` 或 `request_id` 判断是否是自己的请求。
 
@@ -201,7 +203,7 @@ Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:47920/v1/say' -Headers @{ 
 
 ## 9. 与打字输入框发送冷却的关系
 
-打字输入框的冷却方式设为“等待外部程序回复”时：用户发送的消息（`message` 事件）没有被指令表处理，并且至少有一个程序通过 WebSocket 连接着，输入框就暂停发送，直到桌宠接受一个满足下列任一条件的 `say` 请求：
+打字输入框的冷却方式设为“等待回复”时：用户发送的消息（`message` 事件）没有被指令表处理、没有由对话模型回复，并且至少有一个程序通过 WebSocket 连接着，输入框就暂停发送，直到桌宠接受一个满足下列任一条件的 `say` 请求：
 
 1. `reply_to` 等于这条消息的 `id`；
 2. 不带 `reply_to`。

@@ -87,7 +87,8 @@ Images are recognised by content (artist, pack, clean name, e.g. `001-XXS01_喇�
 | --- | --- | --- |
 | 语音指令 (voice commands) | Offline speech recognition on this computer: say 「爱弥斯，摸摸头」 and she reacts. Needs DeepSeek Harness installed and a 230 MB model download | [voice-commands.md](docs/extensions/voice-commands.md) |
 | 外部程序接口 (external program interface) | A local WebSocket / HTTP API on 127.0.0.1: your own program (an LLM chat, GPT-SoVITS, a Claude Code hook…) can make her play audio, show subtitles and act, and receives what you say to her. Each program needs your approval on the pet the first time | [external-interface.md](docs/extensions/external-interface.md) |
-| 打字输入框 (typing bar) | A text box under her that moves with her; what you type goes to the voice command table or to the external program interface | [chat-input.md](docs/extensions/chat-input.md) |
+| 打字输入框 (typing bar) | A text box under her that moves with her; what you type goes to the voice command table, the chat model or the external program interface | [chat-input.md](docs/extensions/chat-input.md) |
+| 对话模型 (chat model) | With your own API key (DeepSeek, Gemini or any OpenAI-compatible endpoint) she answers what you type. The conversation is kept on this computer, separate from DeepSeek Harness sessions; usage is billed to your own account | [chat-model.md](docs/extensions/chat-model.md) |
 
 ## Credits
 
