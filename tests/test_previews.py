@@ -7,7 +7,7 @@ from aemeath_pet.config_io import save_atomic
 from aemeath_pet.previews import LOOPS,CardPreview
 from aemeath_pet.settings_layout import Section
 
-PAGES={'字体与大小':{'size','fonts','bubble'},'桌面与声音':{'finish','desk','rest','lock','sound'}}
+PAGES={'字体与大小':{'size','fonts','bubble'},'桌面与声音':{'finish','peak','desk','rest','lock','sound'}}
 
 
 def changed(a,b):

@@ -201,14 +201,14 @@ class Preferences(QDialog):
     def peak_section(self,page):
         """峰谷时刻: the mark beside her that shows whether DeepSeek bills peak or off-peak prices now."""
         from .peak_badge import STYLES
-        page.section('峰谷时刻')
+        page.section('峰谷时刻',self.preview('peak'))
         shown=QCheckBox('在桌宠旁显示峰谷时刻'); shown.toggled.connect(lambda value:self.change('peak_badge',value)); self.controls['peak_badge']=shown; page.addRow(shown)
         style=QComboBox()
         for value,label in STYLES.items(): style.addItem(label,value)
         style.currentIndexChanged.connect(lambda:self.change('peak_badge_style',style.currentData())); self.controls['peak_badge_style']=style; page.addRow('样式',style)
         page.addRow('大小',self.spin('peak_badge_size',6,48,' px'))
-        place=QHBoxLayout(); place.addWidget(QLabel('横向')); place.addWidget(self.spin('peak_badge_x',0,100,' %')); place.addWidget(QLabel('纵向')); place.addWidget(self.spin('peak_badge_y',0,100,' %'))
-        reset=QPushButton('回到默认位置'); reset.clicked.connect(self.reset_peak_place); place.addWidget(reset); place.addStretch(1); page.addRow('位置',place)
+        page.addRow('横向位置',self.spin('peak_badge_x',0,100,' %')); page.addRow('纵向位置',self.spin('peak_badge_y',0,100,' %'))
+        reset=QPushButton('回到默认位置'); reset.clicked.connect(self.reset_peak_place); page.addRow(reset)
         colours=QHBoxLayout(); self.peak_color_buttons={}
         for key,label in (('peak_badge_peak_color','高峰'),('peak_badge_valley_color','空闲')):
             button=QPushButton(label); button.setObjectName('colorButton'); button.setToolTip('点击打开调色盘')

@@ -53,10 +53,10 @@ class Base(unittest.TestCase):
     def make_pet(self):
         # Installing, updating and removing packages re-imports their modules; other test modules hold the ones from
         # the source tree, so put those back afterwards.
-        saved={k:v for k,v in sys.modules.items() if k.startswith('pet_ext_')}; path=list(sys.path)
+        saved={k:v for k,v in sys.modules.items() if k.startswith('pet_ext_')}; saved_path=list(sys.path)
         def restore():
             for k in [k for k in sys.modules if k.startswith('pet_ext_')]: del sys.modules[k]
-            sys.modules.update(saved); sys.path[:]=path
+            sys.modules.update(saved); sys.path[:]=saved_path
         self.addCleanup(restore)
         self.temp=tempfile.TemporaryDirectory(); self.root=pathlib.Path(self.temp.name); path=self.root/'settings.json'
         save_atomic(path,dict(appearance=dict(audio_muted=True)))

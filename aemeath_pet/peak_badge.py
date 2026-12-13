@@ -47,7 +47,7 @@ class PeakBadge(QWidget):
         """Width and height of the widget in pixels (the glow needs room around the mark)."""
         p=self.pet; o=p.options
         size=o['peak_badge_size']*o['pet_size']/BASE_PET*p.scale_factor
-        return max(8,round(size*(2.4 if o['peak_badge_style']=='dot' else 1.9)))
+        return max(8,round(extent(size,o['peak_badge_style'])))
 
     def position_on_pet(self):
         p=self.pet; o=p.options
@@ -59,28 +59,43 @@ class PeakBadge(QWidget):
 
     def paintEvent(self,event):
         p=QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing); p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
-        colour=self.colour(); w=self.width(); centre=QPointF(w/2,self.height()/2)
-        if self.pet.options['peak_badge_style']=='text': self.paint_text(p,colour,centre)
-        else: self.paint_dot(p,colour,centre)
+        o=self.pet.options
+        paint_mark(p,QPointF(self.width()/2,self.height()/2),self.width(),self.colour(),o['peak_badge_style'],self.peak(),o.get('font_family'))
         p.end()
 
-    def paint_dot(self,p,colour,centre):
-        core=self.width()/2.4/2
-        glow=QRadialGradient(centre,self.width()/2)
-        for stop,alpha in ((0,190),(.35,120),(.7,40),(1,0)):
-            c=QColor(colour); c.setAlpha(alpha); glow.setColorAt(stop,c)
-        p.setPen(Qt.PenStyle.NoPen); p.setBrush(glow); p.drawEllipse(centre,self.width()/2,self.width()/2)
-        body=QRadialGradient(QPointF(centre.x()-core*.35,centre.y()-core*.35),core*1.3)
-        body.setColorAt(0,QColor(colour).lighter(175)); body.setColorAt(.55,colour); body.setColorAt(1,QColor(colour).darker(125))
-        p.setBrush(body); p.setPen(QPen(QColor(255,255,255,210),max(1.0,core*.16))); p.drawEllipse(centre,core,core)
 
-    def paint_text(self,p,colour,centre):
-        size=self.width()/1.9
-        f=QFont(self.pet.options.get('font_family') or 'Microsoft YaHei'); f.setPixelSize(max(6,round(size))); f.setBold(True)
-        path=QPainterPath(); path.addText(0,0,f,TEXT[self.peak()]); box=path.boundingRect()
-        path.translate(centre.x()-box.center().x(),centre.y()-box.center().y())
-        for width,alpha in ((size*.42,35),(size*.28,70),(size*.16,120)):
-            c=QColor(colour); c.setAlpha(alpha)
-            p.setPen(QPen(c,width,Qt.PenStyle.SolidLine,Qt.PenCapStyle.RoundCap,Qt.PenJoinStyle.RoundJoin)); p.setBrush(Qt.BrushStyle.NoBrush); p.drawPath(path)
-        p.setPen(QPen(QColor(255,255,255,230),max(1.0,size*.08),Qt.PenStyle.SolidLine,Qt.PenCapStyle.RoundCap,Qt.PenJoinStyle.RoundJoin))
-        p.setBrush(colour); p.drawPath(path)
+def extent(size,style):
+    """Width and height of the area a mark of this size needs, glow included."""
+    return size*(2.6 if style=='dot' else 2.4)
+
+
+def paint_mark(p,centre,side,colour,style,peak,family=None):
+    """The mark in a square of `side` pixels around `centre` (also drawn by the settings preview)."""
+    colour=QColor(colour)
+    if style=='text': paint_text(p,colour,centre,side,peak,family)
+    else: paint_dot(p,colour,centre,side)
+
+
+def paint_dot(p,colour,centre,side):
+    core=side/2.6/2
+    glow=QRadialGradient(centre,side/2)
+    for stop,alpha in ((0,235),(.3,170),(.6,70),(1,0)):
+        c=QColor(colour); c.setAlpha(alpha); glow.setColorAt(stop,c)
+    p.save(); p.setPen(Qt.PenStyle.NoPen); p.setBrush(glow); p.drawEllipse(centre,side/2,side/2)
+    body=QRadialGradient(QPointF(centre.x()-core*.35,centre.y()-core*.35),core*1.3)
+    body.setColorAt(0,QColor(colour).lighter(175)); body.setColorAt(.55,colour); body.setColorAt(1,QColor(colour).darker(125))
+    p.setBrush(body); p.setPen(QPen(QColor(255,255,255,210),max(1.0,core*.16))); p.drawEllipse(centre,core,core); p.restore()
+
+
+def paint_text(p,colour,centre,side,peak,family=None):
+    # The character is about two thirds of the square; a soft glow in its colour, a white rim, then the colour.
+    size=side/2.4*1.6
+    f=QFont(family or 'Microsoft YaHei'); f.setPixelSize(max(6,round(size))); f.setBold(True)
+    path=QPainterPath(); path.addText(0,0,f,TEXT[peak]); box=path.boundingRect()
+    path.translate(centre.x()-box.center().x(),centre.y()-box.center().y())
+    p.save()
+    for width,alpha in ((size*.5,40),(size*.34,80)):
+        c=QColor(colour); c.setAlpha(alpha)
+        p.setPen(QPen(c,width,Qt.PenStyle.SolidLine,Qt.PenCapStyle.RoundCap,Qt.PenJoinStyle.RoundJoin)); p.setBrush(Qt.BrushStyle.NoBrush); p.drawPath(path)
+    p.setPen(QPen(QColor(255,255,255,245),max(1.5,size*.16),Qt.PenStyle.SolidLine,Qt.PenCapStyle.RoundCap,Qt.PenJoinStyle.RoundJoin)); p.drawPath(path)
+    p.setPen(Qt.PenStyle.NoPen); p.setBrush(colour); p.drawPath(path); p.restore()
