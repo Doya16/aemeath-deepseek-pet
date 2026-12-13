@@ -29,6 +29,8 @@ from . import extensions
 from .ext_host import ExtensionHost
 
 SETTINGS=ROOT/'settings.json'
+# What the 拓展功能 packages need from the frozen program (checked by --verify-package).
+EXTENSION_MODULES=('PySide6.QtNetwork','PySide6.QtWebSockets','hmac','secrets','uuid','unicodedata','ctypes.wintypes','urllib.request','zipfile')
 STATES={
  'idle':('陪着你','我在这里，慢慢来就好。'),
  'thinking':('整理中','正在整理接下来的步骤，陪我等一小会儿。'),
@@ -1039,6 +1041,7 @@ def main():
             code=0
             try:
                 pet.options['volume']=0
+                pet.start_extensions()  # installed 拓展功能 packages, if any (none in a fresh package)
                 pet.preview_binding('pet'); pet.open_bindings(); pet.open_preferences(); pet.open_size(); pet.write_health()
                 pet.voice.stop()
                 import tempfile
@@ -1060,6 +1063,12 @@ def main():
                 desktop_detected=bool(deepseek_processes())
                 report=dict(ok=all(interaction_checks.values()) and unified_settings and safety_controls and len(pet.font_families)>=2 and decoder_ok and output_ok and bubble_bounds and audio_mode and resize_controls and frequency_controls and startup_control and update_controls,unified_settings=unified_settings,safety_controls=safety_controls,update_controls=update_controls,audio_decoder=decoder_ok,audio_output=output_ok,bubble_bounds=bubble_bounds,audio_subtitle_mode=audio_mode,resize_controls=resize_controls,voice_frequency_controls=frequency_controls,startup_control=startup_control,desktop_detected=desktop_detected,version=VERSION,fonts=pet.font_families,assets=len(ASSETS),bindings=len(pet.bindings.overrides),root=str(ROOT),frozen=bool(getattr(sys,'frozen',False)),scale=pet.requested_scale,size_control_percent=pet.preferences.size_control.percent.value())
                 report.update(interaction_checks)
+                # 拓展功能: the program carries what the downloadable packages use, and installed ones load and show their pages.
+                import importlib.util
+                carried=[m for m in EXTENSION_MODULES if importlib.util.find_spec(m) is None]
+                report.update(extension_modules_missing=carried,extensions_loaded=sorted(pet.extensions.loaded),extension_errors=dict(pet.extensions.errors),
+                              extension_pages=sorted(pet.preferences.extensions.settings_pages))
+                report['ok']=report['ok'] and not carried and not pet.extensions.errors and report['extension_pages']==report['extensions_loaded']
                 (ROOT/'package-check.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf8')
             except Exception:
                 import traceback
