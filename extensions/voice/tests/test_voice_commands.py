@@ -6,6 +6,11 @@ from unittest.mock import patch
 from PySide6.QtCore import QEventLoop,QTimer
 from PySide6.QtWidgets import QApplication
 from pet_ext_voice import voice_commands as vc
+from pet_host.ext_host import PROFILE
+# Some cases use the first pet's own command table (the others ship the generic one); told apart by its content.
+AEMEATH=any('康神开播了' in c['phrases'] for c in PROFILE['commands'])
+ROWS=len(PROFILE['commands']); WAKE=PROFILE['wake_words'][0]
+READ=next(c['phrases'][0] for c in PROFILE['commands'] if c['state']=='reading')
 from aemeath_pet import pet as module
 from aemeath_pet.config_io import save_atomic
 
@@ -23,8 +28,8 @@ def wait_for(condition,seconds=15):
 class OptionTests(unittest.TestCase):
     def test_off_by_default_with_the_prototype_table(self):
         o=vc.options({})
-        self.assertFalse(o['enabled']);self.assertTrue(o['require_wake_word']);self.assertIn('小爱',o['wake_words'])
-        self.assertEqual(len(o['commands']),14);self.assertEqual({c['state'] for c in o['commands']}-set(vc.STATES),set())
+        self.assertFalse(o['enabled']);self.assertTrue(o['require_wake_word']);self.assertEqual(o['wake_words'],list(PROFILE['wake_words']))
+        self.assertEqual(len(o['commands']),ROWS);self.assertEqual({c['state'] for c in o['commands']}-set(vc.STATES),set())
 
     def test_saved_values_are_cleaned(self):
         o=vc.options(dict(voice_commands=dict(enabled=True,wake_words='小爱、 爱弥斯,,',require_wake_word=False,vad_threshold=5,
@@ -43,9 +48,20 @@ class TypedTests(unittest.TestCase):
     def setUp(self):self.o=vc.options({})
 
     def test_typed_lines(self):
-        for text,state in (('摸摸头','pet'),('爱弥斯，摸摸头！','pet'),('小爱 晚安','unknown'),('休息一下','feed'),('摸摸投','pet'),
-                           ('康神开播啦','writing'),('同意不同意','paused'),('今天天气不错',None),('',None),('爱弥斯',None)):
+        for text,state in (('摸摸头','pet'),('爱弥斯，摸摸头！','pet'),('休息一下','feed'),('摸摸投','pet'),
+                           ('今天天气不错',None),('',None),('爱弥斯',None)):
             self.assertEqual(vc.match_typed(text,self.o),state,text)
+
+    @unittest.skipUnless(AEMEATH,"Aemeath's own table")
+    def test_typed_lines_of_her_own_table(self):
+        for text,state in (('小爱 晚安','unknown'),('康神开播啦','writing'),('同意不同意','paused')):
+            self.assertEqual(vc.match_typed(text,self.o),state,text)
+
+    def test_every_shipped_phrase_reaches_its_state(self):
+        for row in PROFILE['commands']:
+            for phrase in row['phrases']:
+                self.assertEqual(vc.match_typed(phrase,self.o),row['state'],phrase)
+                self.assertEqual(vc.match_typed(f'{WAKE}，{phrase}',self.o),row['state'],phrase)
 
     def test_the_users_own_phrases_count(self):
         o=vc.options(dict(voice_commands=dict(commands=[dict(phrases=['举高高'],state='drag')])))
@@ -116,6 +132,7 @@ class ListenerTests(unittest.TestCase):
         l=vc.VoiceListener(None,find_runner=lambda:NODE,voice_home=self.root/'voice',find_model=lambda:self.root,**kw)
         self.addCleanup(l.stop);return l
 
+    @unittest.skipUnless(AEMEATH,"engine_check.js lists Aemeath's own table and its homophones")
     def test_engine_matching_with_the_default_table(self):
         path=self.root/'config.json';path.write_text(json.dumps(vc.listener_config(vc.options({}),{})),'utf-8')
         result=subprocess.run([NODE,str(HERE/'engine_check.js'),str(path)],capture_output=True,text=True,encoding='utf-8')
@@ -234,17 +251,17 @@ class PetTests(unittest.TestCase):
     def test_a_spoken_command_moves_the_pet(self):
         p=self.pet;l=p.voice_listener;l.find_runner=lambda:NODE;l.find_model=lambda:self.root;l.voice_home=self.root/'voice'
         with patch.dict(os.environ,dict(PET_VOICE_ENGINE=str(HERE/'stub_engine.js'),PET_VOICE_MIC_OVERRIDE=str(HERE/'fake_mic.js'),
-                                        PET_VOICE_STUB_TEXTS=json.dumps(['小爱，学习去']))):
+                                        PET_VOICE_STUB_TEXTS=json.dumps([f'{WAKE}，{READ}']))):
             p.set_voice_options(enabled=True)
             self.assertTrue(wait_for(lambda:p.state=='reading'),l.state+' '+l.error)
         self.assertEqual(p.voice_heard['match'],'command')
 
     def test_the_settings_page_edits_the_table(self):
         p=self.pet;p.open_preferences('语音指令');page=p.extensions.get('voice').page
-        self.assertEqual(page.table.rowCount(),14);self.assertIn('未启用',page.status.text())
+        self.assertEqual(page.table.rowCount(),ROWS);self.assertIn('未启用',page.status.text())
         page.table.item(0,0).setText('摸摸头、举高高');self.assertEqual(p.voice_options()['commands'][0]['phrases'],['摸摸头','举高高'])
-        page.table.selectRow(13);page.remove_rows();self.assertEqual(len(p.voice_options()['commands']),13)
-        page.reset_table();self.assertEqual(len(p.voice_options()['commands']),14)
+        page.table.selectRow(ROWS-1);page.remove_rows();self.assertEqual(len(p.voice_options()['commands']),ROWS-1)
+        page.reset_table();self.assertEqual(len(p.voice_options()['commands']),ROWS)
 
 
 if __name__=='__main__':unittest.main()
