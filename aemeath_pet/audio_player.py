@@ -127,7 +127,7 @@ class VoicePlayer(QObject):
         # cuts it. Idle/hover lines and mouse reactions do not wait for it either (the reaction still shows,
         # silently): said later they would no longer match the expression.
         if not preview and self.busy:
-            if state in ('idle','hover') or barge: return False
+            if state in ('idle','hover','peek') or barge: return False
             request=dict(state=state,binding=copy.deepcopy(binding),options=dict(options),task=task,owner=owner)
             if not self.queued or self.priority(state,binding)>=self.priority(self.queued['state'],self.queued['binding']): self.queued=request
             return False

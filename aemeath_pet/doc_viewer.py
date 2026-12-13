@@ -32,8 +32,9 @@ class DocViewer(QDialog):
         self.browser.sourceChanged.connect(self.retitle)
 
     def show_doc(self,name):
-        """name: a path under docs/, e.g. 'extensions/external-interface.md'."""
-        path=DOCS/name; size=int(self.pet.options['ui_font_size'])
+        """name: a path under docs/, e.g. 'extensions/README.md', or the full path of a document in an extension package."""
+        path=DOCS/name; size=int(self.pet.options['ui_font_size'])  # an absolute path (a package's own document) is used as is
+        self.browser.setSearchPaths([str(DOCS),str(path.parent)])
         self.browser.setFont(font(self.pet.options['font_family'],size))
         if path.is_file(): self.browser.setSource(QUrl.fromLocalFile(str(path)),QTextDocument.ResourceType.MarkdownResource)
         else: self.browser.setPlainText(f'找不到说明文档：{path}\n请重新解压完整程序包。')

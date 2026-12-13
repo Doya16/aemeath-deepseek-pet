@@ -7,7 +7,7 @@ from PySide6.QtCore import Qt, QTimer, QRectF, QPoint, QSize, Signal, QObject, Q
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QFont, QImage, QPixmap, QIcon, QAction, QCursor
 from PySide6.QtWidgets import QApplication, QWidget, QMenu, QSystemTrayIcon, QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QComboBox, QCheckBox, QGroupBox, QListWidget, QAbstractItemView,QScrollArea
 from .bridge import Monitor, RateClient, ROOT
-from .bindings import BindingMap,PlaybackController,MANUAL,playback_seconds
+from .bindings import BindingMap,PlaybackController,MANUAL,FALLBACK,playback_seconds
 from .studio import BindingEditor
 from .preferences import Preferences
 from .appearance import appearance,load_fonts,stylesheet,font
@@ -25,8 +25,8 @@ from .presets import load_defaults,default_bindings
 from .update_ui import UpdateController
 from .lock_button import LockButton
 from .pointer_mode import PointerMode
-from . import voice_commands,pet_interface,chat_model,extensions
-from .chat_input import ChatInput,options as chat_input_options
+from . import extensions
+from .ext_host import ExtensionHost
 
 SETTINGS=ROOT/'settings.json'
 STATES={
@@ -141,25 +141,17 @@ class Pet(PetRenderer,QWidget):
         self.client_lifetime=ClientLifetime()
         self.worker.client_exited.connect(self.on_client_exit)
         self.voice=VoicePlayer(ROOT,self); self.preview_audio_clip=None; self.voice.accept=self.accept_queued_line
-        # Voice and typed commands (voice_commands.py): off until the user turns them on in 设置 → 拓展功能 → 语音指令.
-        # 对话模型: the worker service, the message waiting for its reply, recent finished tasks (only sent when include_tasks is on).
-        self.chat_service=None; self.chat_waiting=None; self.chat_tasks=collections.deque(maxlen=chat_model.TASK_NOTES); self.chat_status=''
-        self.said_text=''; self.said_until=0; self.chat_input=None; self.doc_viewer=None; self.voice_heard=dict(text='',match='',label='')
-        from .bridge import discover_deepseek
-        self.voice_listener=voice_commands.VoiceListener(self,find_runner=lambda:discover_deepseek(self.options['deepseek_executable']))
-        self.voice_listener.command.connect(self.on_voice_command); self.voice_listener.heard.connect(self.on_voice_heard)
-        self.model_download=voice_commands.ModelDownload(self)
-        # 外部程序接口 (pet_interface.py, pet_api.py): a local WebSocket/HTTP server, only while enabled.
-        self.silent_serial=-1; self.request_until=0; self.request_playing=False; self.interface_status=''
-        self.api=None; self.api_port=None; self.api_queue=pet_interface.RequestQueue(); self.api_current=None
-        self.request_timer=QTimer(self); self.request_timer.setInterval(100); self.request_timer.timeout.connect(self.process_api); self.request_timer.start()
-        QTimer.singleShot(0,self.apply_interface)
+        # What she says outside her own lines (a reply, a request's text): said_text until said_until.
+        self.said_text=''; self.said_until=0; self.silent_serial=-1; self.chat_input=None; self.doc_viewer=None
+        # 拓展功能: separately downloaded packages (ext_host.py, ext_store.py). None is installed until the user installs
+        # it in 设置 → 拓展功能, and an installed one does nothing until it is switched on.
+        self.extensions=ExtensionHost(self)
         if not offline:
             self.voice.log_path=ROOT/'voice-log.txt'
             # Shipped lines fixed by this release replace the unchanged earlier copies (never the user's own files).
             fixed=repair_voice_lines(ROOT,self.audio_directory())
             if fixed: self.voice.note(f'已换成完整版本：{len(set(fixed))} 条语音')
-        self.bubble_window=SpeechBubble(self); self.voice.changed.connect(self.on_voice_changed); self.voice.finished.connect(self.on_voice_finished)
+        self.bubble_window=SpeechBubble(self); self.voice.changed.connect(self.on_voice_changed); self.voice.finished.connect(lambda how:self.extensions.emit('voice_finished',how))
         from .cost_float import CostFloat
         self.cost_float=CostFloat(self)
         from .celebrate import Confetti
@@ -179,6 +171,8 @@ class Pet(PetRenderer,QWidget):
         self.hover_timer=QTimer(self); self.hover_timer.setSingleShot(True); self.hover_timer.timeout.connect(self.hover_react)
         self.quota_press=None; self.quota_click_cancelled=False
         self.lock_button=LockButton(self)
+        from .peak_badge import PeakBadge
+        self.peak_badge=PeakBadge(self)
         self.pointer_mode=PointerMode(self)
         icon_im=self.animation.frames[0].scaled(64,64,Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation)
         from .app_icons import application_icon
@@ -202,7 +196,7 @@ class Pet(PetRenderer,QWidget):
             threading.Thread(target=self.watch_status,daemon=True).start()
             threading.Thread(target=self.watch_quota,daemon=True).start()
             self.updates.schedule()
-            QTimer.singleShot(1500,self.apply_voice_commands)
+            QTimer.singleShot(1500,self.start_extensions)
 
     def get_animation(self, aid):
         if aid not in self.cache:
@@ -229,7 +223,7 @@ class Pet(PetRenderer,QWidget):
 
     def voice_bubble(self):
         v=self.voice
-        return bool(v.busy and v.selected_clip and v.selected_state in STATES and self.binding(v.selected_state)['bubble_mode']=='audio' and clip_bubble_text(v.selected_clip))
+        return bool(v.busy and v.selected_clip and (v.selected_state in STATES or v.selected_state in FALLBACK) and self.binding(v.selected_state)['bubble_mode']=='audio' and clip_bubble_text(v.selected_clip))
 
     def bubble_state(self):
         if hasattr(self,'bubble_window') and self.bubble_window.edge_resize.active: return self.bubble_window.edge_resize.state
@@ -319,7 +313,7 @@ class Pet(PetRenderer,QWidget):
     def on_status(self, status):
         changed=status.get('state')!=self.live_status.get('state') or status.get('thread_id')!=self.live_status.get('thread_id')
         self.live_status=status
-        if changed and self.api: self.api.broadcast('task.state',self.task_state_event(status))
+        if changed: self.extensions.emit('status_changed',status)
         for event in status.get('events',[]):
             identity=(event.get('state'),task_key(event) or (event.get('thread_id'),event.get('ended')))
             if self.daily.record(event):
@@ -328,7 +322,7 @@ class Pet(PetRenderer,QWidget):
                 if estimate: self.daily.add_cost(event.get('ended'),estimate['amount'])
             if event.get('state') in ('done','error','paused') and identity not in self.notification_seen:
                 self.notification_seen.add(identity); self.notifications.append(dict(event))
-                self.chat_tasks.append(dict(state=event.get('state'),title=event.get('title',''),time=time.time()))
+                self.extensions.emit('task_finished',dict(event))
         # Polling may first observe reading/writing after the initial thinking
         # event. Offer the start notice once as soon as this turn is discovered.
         if not self.notification and not self.notifications and status.get('active') and not status.get('stale') and self.binding('thinking')['audio_policy']=='turn':
@@ -571,7 +565,7 @@ class Pet(PetRenderer,QWidget):
         if self.preview_id and self.override_text: return self.override_text
         if b['bubble_mode']=='custom':
             return self.format_bubble(b['bubble_text'])
-        if self.override: return STATES[self.state][1]
+        if self.override: return STATES[FALLBACK.get(self.state,self.state)][1]
         if self.live_status.get('stale'): return STATES['unknown'][1]
         note=self.live_status.get('message','')
         if self.show_notes and note and self.state in ('reading','writing','working','thinking','waiting'):
@@ -684,17 +678,18 @@ class Pet(PetRenderer,QWidget):
         else:
             for label,state in [('摸摸头','pet'),('递一杯奶茶','feed')]:
                 action=menu.addAction(label,lambda checked=False,state=state:self.react(state)); action.setEnabled(not self.locked)
-            # The typing bar is not part of the pet's own design: it has its own switch, off by default.
-            if self.typing_on(): menu.addAction('和爱弥斯说句话…',self.open_chat)
+            # 拓展功能 add their own entries (打字输入框: 和爱弥斯说句话…), only while installed and switched on.
+            self.extensions.emit('menu',menu)
         menu.addAction('设置…',self.open_preferences)
         fullscreen_action=menu.addAction(self.fullscreen_label(),lambda:self.set_option('fullscreen_hide',not self.options['fullscreen_hide']))
+        peak_action=menu.addAction(self.peak_badge_label(),lambda:self.set_option('peak_badge',not self.options['peak_badge']))
         menu.addAction('今日小结',self.show_today_recap)
         for label,key in [('安静陪伴（静音）','audio_muted')]:
             action=menu.addAction(label); action.setCheckable(True); action.setChecked(self.options[key])
             action.triggered.connect(lambda checked,key=key:self.set_option(key,checked))
         def refresh():
             balance_action.setText('隐藏余额框' if self.options['show_quota'] else '显示余额框')
-            fullscreen_action.setText(self.fullscreen_label())
+            fullscreen_action.setText(self.fullscreen_label()); peak_action.setText(self.peak_badge_label())
             for action in menu.actions():
                 if action.text()=='安静陪伴（静音）': action.setChecked(self.options['audio_muted'])
                 elif action.text() in ('摸摸头','递一杯奶茶'): action.setEnabled(not self.locked)
@@ -706,6 +701,15 @@ class Pet(PetRenderer,QWidget):
         menu.addSeparator()
         if not tray: menu.addAction('暂时收起（托盘恢复）',self.hide)
         menu.addAction('关闭爱弥斯',self.shutdown); return menu
+
+    def on_tucked(self):
+        """She has just tucked herself against the edge: the peek line (贴边探头 in the studio; by default the
+        mouse-hover line, with its frequency and cooldown)."""
+        if self.fullscreen_guard.hidden or self.controller.owner=='preview': return
+        self.voice.trigger('peek',self.binding('peek'),self.options); self.update_layout()
+
+    def peak_badge_label(self):
+        return '点击关闭峰谷时刻' if self.options['peak_badge'] else '点击显示峰谷时刻'
 
     def fullscreen_label(self):
         return '点击关闭全屏时隐藏' if self.options['fullscreen_hide'] else '点击开启全屏时隐藏'
@@ -735,356 +739,55 @@ class Pet(PetRenderer,QWidget):
         """A short reply in her bubble, e.g. for a typed line she does not know yet."""
         self.said_text=text; self.said_until=time.monotonic()+seconds; self.edge_dock.reveal(); self.update_layout(); self.update()
 
-    def voice_options(self): return voice_commands.options(self.settings)
+    def state_labels(self): return {s:STATES[s][0] for s in STATES}
 
-    def set_voice_options(self,**changes):
-        saved=dict(self.settings.get('voice_commands') or {}); saved.update(changes)
-        self.settings['voice_commands']=saved; self.settings['voice_commands']=dict(voice_commands.options(self.settings))
-        ok=self.save_settings(); self.apply_voice_commands(); return ok
+    def start_extensions(self):
+        """Load the installed 拓展功能 packages and start the ones switched on."""
+        self.extensions.start(extensions.IDS)
 
-    def apply_voice_commands(self):
-        o=self.voice_options()
-        if o['enabled']: self.voice_listener.start(voice_commands.listener_config(o,{s:STATES[s][0] for s in STATES}))
-        else: self.voice_listener.stop()
-
+    # What the user says to her, by voice or typed, goes to the 拓展功能 that are on: 语音指令 matches its command table,
+    # 对话模型 answers what no command handled, 外部程序接口 logs every message and passes it to connected programs.
     def on_voice_command(self,command):
-        if self.interface_on(): self.api_message('voice',command.get('body') or command['text'],command['state'])
+        self.extensions.ask('record_message','voice',command.get('body') or command['text'],command['state'])
         self.command_react(command['state'])
 
     def on_voice_heard(self,heard):
-        self.voice_heard=heard
         # Her name and then something that is not a command: answered by 对话模型 when it is on, and written down for
         # the user's own program when the interface is on.
         if heard.get('match')!='no-command' or not heard.get('body'): return
-        model=self.chat_model_on(); record=None
-        if self.interface_on(): record=self.api_message('voice',heard['body'],answered_by='chat_model' if model else '')
-        if model: self.ask_model(heard['body'],'voice',record['id'] if record else '')
-
-    def open_chat(self):
-        if self.chat_input is None:
-            self.chat_input=ChatInput(self); self.chat_input.submitted.connect(self.on_typed); self.size_changed.connect(self.chat_input.follow)
-        self.chat_input.open()
+        model=self.extensions.active('chat_model')
+        record=self.extensions.ask('record_message','voice',heard['body'],'','chat_model' if model else '')
+        if model: model.ask_model(heard['body'],'voice',record['id'] if record else '')
 
     def on_typed(self,text):
         """A message from the typing bar. 语音指令 on: matched against the command table. 对话模型 on: a message no command
         handled is answered by the model. 外部程序接口 on: written to messages.jsonl and sent to connected programs; when the
         model does not answer it, it waits for the external program's reply (the send cooldown)."""
+        host=self.extensions; voice=host.active('voice')
         # The command table belongs to 语音指令: with only the 外部程序接口 on, a message is only written down.
-        o=self.voice_options(); state=voice_commands.match_typed(text,o) if o['enabled'] else None; forwarded=''; record=None
-        model=not state and self.chat_model_on()
-        if self.interface_on():
-            record=self.api_message('typed',text,state or '',answered_by='chat_model' if model else '')
-            # Only a program connected over WebSocket receives the message and can answer it.
-            if not state and not model and self.api_listeners(): forwarded=record['id']
+        state=voice.answer_match_typed(text) if voice else None
+        model=None if state else host.active('chat_model'); interface=host.active('interface'); forwarded=''
+        record=host.ask('record_message','typed',text,state or '','chat_model' if model else '')
+        # Only a program connected over WebSocket receives the message and can answer it.
+        if record and not state and not model and host.ask('listeners'): forwarded=record['id']
         if state: self.command_react(state)
-        elif model: forwarded=self.ask_model(text,'typed',record['id'] if record else '')
+        elif model: forwarded=model.ask_model(text,'typed',record['id'] if record else '')
         elif forwarded:
-            c=self.chat_options(); self.say('……',c['reply_timeout'] if c['cooldown']=='reply' else 10)  # the reply comes as a say request
-        elif self.interface_on(): self.say('消息已记录，但现在没有程序连接外部程序接口，\n所以没有人回复。')
-        elif not o['enabled']: self.say('打的字要交给「语音指令」「对话模型」或「外部程序接口」处理，\n请先在「设置 → 拓展功能」里启用其中一项。')
+            mode,timeout=host.ask('cooldown') or ('off',10)
+            self.say('……',timeout if mode=='reply' else 10)  # the reply comes as a say request
+        elif interface: self.say('消息已记录，但现在没有程序连接外部程序接口，\n所以没有人回复。')
+        elif not voice: self.say('打的字要交给「语音指令」「对话模型」或「外部程序接口」处理，\n请先在「设置 → 拓展功能」里启用其中一项。')
         else: self.say('这句我还不会呢……\n可以在「设置 → 拓展功能 → 语音指令」里教我。')
-        if self.chat_input: self.chat_input.after_send(forwarded)
+        host.emit('after_send',forwarded)
 
     def show_doc(self,name):
-        """Open a document from docs/ (e.g. 'extensions/chat-input.md') in the pet's own viewer."""
+        """Open a document from docs/ (e.g. 'extensions/README.md'), or a package's own document by its full path."""
         from .doc_viewer import DocViewer
         if self.doc_viewer is None: self.doc_viewer=DocViewer(self)
         self.doc_viewer.show_doc(name)
 
-    def interface_on(self): return pet_interface.enabled(self.settings)
-
-    def chat_options(self): return chat_input_options(self.settings)
-
-    def typing_on(self): return self.chat_options()['enabled']
-
-    def set_chat_options(self,**changes):
-        saved=self.chat_options(); saved.update(changes); self.settings['chat_input']=chat_input_options(dict(chat_input=saved))
-        ok=self.save_settings()
-        if self.chat_input:
-            if self.typing_on(): self.chat_input.apply_options()
-            else: self.chat_input.hide()
-            self.update_layout()  # a new position or size moves the slot under her
-        return ok
-
-    def set_typing(self,on): return self.set_chat_options(enabled=bool(on))
-
-    # 拓展功能 (设置 → 拓展功能, extension_center.py): one switch per feature and what 安装 downloads.
-    def extension_enabled(self,ext_id): return extensions.enabled(self.settings,ext_id)
-
-    def set_extension_enabled(self,ext_id,on):
-        on=bool(on)
-        if ext_id=='voice': return self.set_voice_options(enabled=on)
-        if ext_id=='chat_model': return self.set_chat_model_options(enabled=on)
-        if ext_id=='interface': return self.set_interface(on)
-        if ext_id=='typing': return self.set_typing(on)
-        raise KeyError(ext_id)
-
-    def set_extension_installed(self,ext_id,on):
-        extensions.set_installed(self.settings,ext_id,on); return self.save_settings()
-
-    def extension_downloaded(self,ext_id):
-        return voice_commands.model_dir() is not None if ext_id=='voice' else True
-
-    def own_download(self,ext_id):
-        """Files 安装 downloaded into the pet's own folder (the voice model reused from DeepSeek Harness is not ours)."""
-        return ext_id=='voice' and voice_commands.complete(voice_commands.MODEL_HOME)
-
-    def start_extension_download(self,ext_id):
-        if ext_id=='voice' and not self.model_download.running: return self.model_download.start()
-        return False
-
-    def remove_extension_download(self,ext_id):
-        """卸载: delete the pet's own copy of what was downloaded; never DeepSeek Harness's model."""
-        if ext_id!='voice': return False
-        import shutil
-        folder=voice_commands.MODEL_HOME
-        if not folder.is_dir() or folder.name!='sensevoice': return False
-        shutil.rmtree(folder,ignore_errors=True); return not folder.exists()
-
-    # 对话模型 (设置 → 拓展功能 → 对话模型, docs/extensions/chat-model.md).
-    def chat_model_options(self): return chat_model.options(self.settings)
-
-    def chat_model_on(self): return self.chat_model_options()['enabled']
-
-    def set_chat_model_options(self,**changes):
-        saved=dict(self.settings.get('chat_model') or {}); saved.update(changes)
-        result=chat_model.options(dict(chat_model=saved))
-        # The shipped persona is not copied into the settings, so a later version's wording reaches everyone who kept it.
-        if result['persona']==chat_model.DEFAULT_PERSONA: result.pop('persona')
-        self.settings['chat_model']=result
-        if not result['enabled'] and self.chat_service and self.chat_service.busy: self.cancel_chat('对话模型已关闭')
-        return self.save_settings()
-
-    def ask_model(self,text,source='typed',message_id=''):
-        """Send one message to the model. Returns the id her reply will carry (the typing bar waits for it), or ''."""
-        o=self.chat_model_options()
-        if self.chat_service is None:
-            from .chat_service import ChatService
-            self.chat_service=ChatService(self); self.chat_service.finished.connect(self.on_chat_finished)
-        if self.chat_service.busy:
-            self.say('上一句我还在想，等我回答完再聊吧。',4); return ''
-        key=chat_model.load_key()
-        if not key:
-            self.say('还没有填写对话模型的 API Key，\n请到「设置 → 拓展功能 → 对话模型」里填写。',8); return ''
-        note=chat_model.task_note(self.live_status,self.chat_tasks) if o['include_tasks'] else ''
-        messages=chat_model.build_messages(o,chat_model.load_history(),text,note)
-        message_id=message_id or pet_interface.make_message(source,text)['id']
-        self.chat_waiting=dict(id=message_id,text=str(text)[:chat_model.MAX_TEXT],source=source)
-        self.chat_service.start('reply',lambda:chat_model.complete(o,key,messages),message_id=message_id)
-        self.chat_status='正在等待模型回复…'; self.say('……',o['timeout']+5)
-        return message_id
-
-    def cancel_chat(self,reason):
-        if self.chat_service: self.chat_service.cancel()
-        waiting=self.chat_waiting; self.chat_waiting=None
-        if self.said_text=='……': self.said_text=''; self.update_layout(); self.update()
-        if waiting and self.chat_input: self.chat_input.reply_arrived(waiting['id'])
-        self.chat_status=reason
-
-    def on_chat_finished(self,result):
-        if result.get('kind')!='reply': return
-        waiting=self.chat_waiting or dict(id=result.get('message_id',''),text='',source='typed'); self.chat_waiting=None
-        if self.said_text=='……': self.said_text=''
-        if self.chat_input: self.chat_input.reply_arrived(waiting['id'])
-        if not result['ok']:
-            self.chat_status='出错：'+result['message']; self.say('对话模型出错了：\n'+result['message'],10)
-            if self.api: self.api.broadcast('chat.failed',dict(reply_to=waiting['id'],code=result['code'],message=result['message']))
-            return
-        reply=result['result']; text,action=chat_model.parse_reply(reply['content'])
-        history=chat_model.load_history(); stamp=pet_interface.now()
-        if waiting['text']:
-            history+=[dict(role='user',content=waiting['text'],time=stamp),dict(role='assistant',content=reply['content'][:2000],time=stamp)]
-        try: chat_model.save_history(history)
-        except OSError as error: self.chat_status=f'对话记录无法保存：{error}'
-        if action: self.command_react(action,silent=True)  # before say(): a reaction clears the bubble text
-        if text:
-            low,high,rate=pet_interface.TEXT_SECONDS; self.say(text,min(high,max(low,len(text)/rate)))
-        usage=reply['usage']
-        used=f"{usage['prompt_tokens']} + {usage['completion_tokens']} = {usage.get('total_tokens',usage['prompt_tokens']+usage['completion_tokens'])} tokens" if 'prompt_tokens' in usage and 'completion_tokens' in usage else '服务没有返回用量'
-        self.chat_status=f"{pet_interface.now()[11:16]} 收到回复（{reply['model']}，{used}）"
-        if self.api: self.api.broadcast('chat.reply',dict(reply_to=waiting['id'],text=text,action=action,model=reply['model'],usage=usage))
-
-    # 外部程序接口: settings and the local server.
-    def interface_options(self): return pet_interface.options(self.settings)
-
-    def update_interface_settings(self,**changes):
-        item=dict(self.settings.get('external_interface') or {}); item.update(changes)
-        self.settings['external_interface']={k:item[k] for k in ('enabled','port','queue_limit','clients') if k in item}
-
-    def set_interface(self,on):
-        if 'chat_input' not in self.settings: self.settings['chat_input']=self.chat_options()  # keeps an older build's typing switch
-        self.update_interface_settings(enabled=bool(on)); ok=self.save_settings(); self.apply_interface(); return ok
-
-    def set_interface_port(self,port):
-        self.update_interface_settings(port=int(port)); ok=self.save_settings(); self.apply_interface(); return ok
-
-    def apply_interface(self):
-        """Start or stop the local server to match the settings."""
-        o=self.interface_options(); self.api_queue.limit=o['queue_limit']
-        if not o['enabled']:
-            if self.api and self.api.listening():
-                self.drop_api_requests('接口已关闭'); self.api.stop(); self.interface_status='接口已关闭。'
-            self.api_port=None; return
-        if self.api is None:
-            from .pet_api import ApiServer
-            self.api=ApiServer(self,self)
-        if self.api.listening() and self.api_port==o['port']: return
-        pet_interface.reset_cache(pet_interface.FOLDER)
-        self.api_port=o['port']
-        if self.api.start(o['port']): self.interface_status=f'正在监听 127.0.0.1:{self.api.port}'
-        else: self.interface_status=self.api.error
-
-    def api_listeners(self):
-        """Programs connected over WebSocket right now (they receive the 'message' events)."""
-        return self.api.connected_apps() if self.api and self.api.listening() else []
-
-    def api_address(self):
-        port=self.api.port if self.api and self.api.listening() else self.interface_options()['port']
-        return f'ws://127.0.0.1:{port}/v1',f'http://127.0.0.1:{port}/v1'
-
-    # What the server asks of the pet (pet_api.ApiServer handler).
-    def api_clients(self): return self.interface_options()['clients']
-
-    def api_grant(self,app,digest):
-        clients=[c for c in self.api_clients() if c['app']!=app]+[dict(app=app,token_sha256=digest,created=pet_interface.now())]
-        self.update_interface_settings(clients=clients); self.save_settings(); self.interface_status=f'已允许「{app}」连接'
-
-    def api_revoke(self,app):
-        self.update_interface_settings(clients=[c for c in self.api_clients() if c['app']!=app]); ok=self.save_settings()
-        if self.api: self.api.drop_app(app)
-        return ok
-
-    def api_ask(self,app,done): self.ask_permission(app,done)
-
-    def ask_permission(self,app,done):
-        """Ask the user whether a program may use the interface; no answer within 60 seconds counts as no."""
-        from PySide6.QtWidgets import QMessageBox
-        box=QMessageBox(QMessageBox.Icon.Question,'爱弥斯 · 外部程序接口',
-                        f'程序「{app}」请求连接外部程序接口。\n\n允许后，它可以让爱弥斯说话、做动作，并收到你在打字输入框和语音里对她说的话。'
-                        '\n只在你信任这个程序时允许。60 秒内不答复视为拒绝。')
-        allow=box.addButton('允许',QMessageBox.ButtonRole.AcceptRole); box.addButton('拒绝',QMessageBox.ButtonRole.RejectRole)
-        box.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint,True); box.setWindowIcon(self.icon)
-        answered=[]
-        def finish(value):
-            if answered: return
-            answered.append(value); done(value)
-            try: box.deleteLater()
-            except RuntimeError: pass
-        def expire():
-            if not answered: box.hide(); finish(False)
-        box.buttonClicked.connect(lambda button:finish(button is allow)); box.rejected.connect(lambda:finish(False))
-        QTimer.singleShot(60_000,expire); box.show(); box.raise_(); box.activateWindow()
-
-    def api_request(self,app,kind,data):
-        if kind=='say': return self.api_say(app,data)
-        if kind=='clear': return dict(dropped=self.drop_api_requests('请求方清空了队列'))
-        return self.api_status()
-
-    def api_say(self,app,data):
-        request=pet_interface.validate_say(data,pet_interface.FOLDER,STATES); request['app']=app
-        try: position=self.api_queue.add(request)
-        except pet_interface.ApiError:
-            pet_interface.discard(request); raise
-        pet_interface.log_request(pet_interface.FOLDER,request['request_id'],'accepted',app=app,reply_to=request['reply_to'],position=position)
-        self.interface_status=f'收到「{app}」的请求，排在第 {position} 位'
-        if self.chat_input: self.chat_input.reply_arrived(request['reply_to'])
-        QTimer.singleShot(0,self.process_api)
-        return dict(request_id=request['request_id'],position=position,queue=len(self.api_queue))
-
-    def api_status(self):
-        current=self.api_current
-        return dict(speaking=bool(self.voice.busy),current=current['request']['request_id'] if current else None,queue=len(self.api_queue),
-                    queue_limit=self.api_queue.limit,state=self.state,task_state=self.live_status.get('state','idle'),
-                    connected=self.api.connected_apps() if self.api else [])
-
-    def task_state_event(self,status):
-        state=status.get('state','idle')
-        # The task note is only passed on when the user lets her bubble show it (设置 → 桌面与声音).
-        return dict(state=state,label=self.state_title(state),title=status.get('title',''),active=bool(status.get('active')),
-                    message=status.get('message','') if self.show_notes else '')
-
-    def api_message(self,source,text,command='',answered_by=''):
-        """A message from the user to her: logged in messages.jsonl and sent to connected programs as 'message'.
-        answered_by 'chat_model': the built-in 对话模型 replies to it, so a connected program need not."""
-        record=pet_interface.make_message(source,text,command)
-        if answered_by: record['answered_by']=answered_by
-        try: pet_interface.append_line(pet_interface.FOLDER/pet_interface.MESSAGES,record,pet_interface.LOG_LIMIT)
-        except OSError as error: self.interface_status=f'无法写入 {pet_interface.MESSAGES}：{error}'
-        if self.api: self.api.broadcast('message',record)
-        return record
-
-    def api_event(self,name,request,**extra):
-        if self.api: self.api.broadcast(name,dict(request_id=request['request_id'],reply_to=request['reply_to'],app=request.get('app',''),queue=len(self.api_queue),**extra))
-
-    def drop_api_requests(self,reason):
-        dropped=self.api_queue.clear()
-        for request in dropped:
-            pet_interface.discard(request); pet_interface.log_request(pet_interface.FOLDER,request['request_id'],'dropped',reason=reason)
-            self.api_event('speech.dropped',request,reason=reason)
-        if dropped: self.interface_status=f'已丢弃 {len(dropped)} 条排队的请求（{reason}）'
-        return len(dropped)
-
-    def process_api(self):
-        """Say the queued requests one at a time, never over a line she is still saying, and report each one's end."""
-        now=time.monotonic(); current=self.api_current
-        if current:
-            mode=current['mode']
-            if mode=='audio':
-                if self.voice.busy or not current['how']:
-                    # A line that ended without a report (should not happen) is closed after a moment.
-                    if self.voice.busy or now-current['started']<1.0: return
-                    current['how']='播完'
-                failed=current['how']!='播完'
-            else:
-                if now<self.request_until or (mode=='action' and self.voice.busy): return
-                failed=False
-            self.finish_api(current,failed)
-        if not self.interface_on() or not self.api_queue or self.voice.busy or self.controller.owner=='preview' or now<self.request_until: return
-        request=self.api_queue.pop(); mode=self.play_request(request)
-        self.api_current=dict(request=request,mode=mode,started=now,how='')
-        pet_interface.log_request(pet_interface.FOLDER,request['request_id'],'started',audio=mode=='audio')
-        parts=[label for key,label in (('audio','音频'),('action','动作 '+request['action']),('subtitle','字幕'),('text','文本')) if request[key]]
-        self.interface_status=f"正在说「{request.get('app','')}」的请求（{'、'.join(parts)}），还有 {len(self.api_queue)} 条排队"
-        self.api_event('speech.started',request,audio=mode=='audio')
-
-    def finish_api(self,current,failed):
-        self.api_current=None; request=current['request']; pet_interface.discard(request)
-        if failed:
-            reason={'停止':'被停止（静音、停止当前声音、试听或全屏隐藏）','出错':'音频播放出错','无法解码':'音频无法解码','超时跳过':'音频没有按时播完'}.get(current['how'],current['how'])
-            pet_interface.log_request(pet_interface.FOLDER,request['request_id'],'failed',reason=reason)
-            self.api_event('speech.failed',request,reason=reason)
-        else:
-            pet_interface.log_request(pet_interface.FOLDER,request['request_id'],'finished',audio=current['mode']=='audio')
-            self.api_event('speech.finished',request,audio=current['mode']=='audio')
-
-    def on_voice_finished(self,how):
-        current=self.api_current
-        if current and current['mode']=='audio' and not current['how']: current['how']=how
-
-    def play_request(self,request):
-        """Start one request; returns 'audio' (her voice player has it), 'words' (shown for a while) or 'action'."""
-        words=request['subtitle'] or request['text']; now=time.monotonic()
-        if request['action']: self.command_react(request['action'],silent=bool(request['audio'] or words))
-        if self.said_text=='……': self.said_text=''
-        self.request_until=now+.3
-        if request['audio']:
-            clip=dict(file=request['audio'],subtitle=words,title='',enabled=True)
-            binding=dict(self.binding(self.state),audio_clips=[clip],audio_enabled=True,audio_policy='entry',audio_delay=0.0,audio_avoid_repeat=False)
-            owner=self.controller.serial if request['action'] else None
-            if self.voice.trigger('request',binding,dict(self.options,audio_cooldown=0),owner=owner):
-                self.request_playing=True
-                if words: self.say(words,600)
-                return 'audio'
-        if words:
-            low,high,rate=pet_interface.TEXT_SECONDS
-            seconds=min(high,max(low,len(words)/rate)); self.say(words,seconds); self.request_until=now+seconds; return 'words'
-        return 'action' if request['action'] else 'words'
-
     def on_voice_changed(self):
-        # A request's subtitle stays while its audio plays and goes with it.
-        if self.request_playing and not self.voice.busy:
-            self.request_playing=False
-            if self.said_until-time.monotonic()>60: self.said_text=''; self.said_until=0
+        self.extensions.emit('voice_changed')  # a request's subtitle goes with its audio
         if hasattr(self,'bubble_window'): self.update_layout(); self.update()
 
     def preview(self,aid):
@@ -1203,7 +906,7 @@ class Pet(PetRenderer,QWidget):
         self.font_families=load_fonts(ROOT); self.monitor.selected=data.get('thread','auto'); self.cache.clear(); self.animation=self.get_animation(self.binding(self.state)['asset']); self.animation_id=self.binding(self.state)['asset']
         self.set_top(bool(data.get('on_top',True))); self.save_settings(); self.clear_override(); self.apply_style(); self.apply_icon(); self.update_layout(); self.refresh_quota()
         if self.binding_editor: self.binding_editor.populate_gallery(); self.binding_editor.load_selection()
-        if not self.offline: self.apply_voice_commands()
+        if not self.offline: self.extensions.emit('settings_reloaded')
 
     def set_pack(self,pack):
         """Switch the expression preset; interactions with a GIF chosen by hand keep it."""
@@ -1228,14 +931,14 @@ class Pet(PetRenderer,QWidget):
         if hasattr(self,'bubble_window'):
             self.update_bubble()
             if getattr(self,'position_ready',False) and self.screen_area()!=getattr(self,'layout_area',None): QTimer.singleShot(0,self.update_layout)
-        if getattr(self,'chat_input',None) is not None: self.chat_input.place()  # the typing bar moves with her
+        if hasattr(self,'extensions'): self.extensions.emit('moved')  # the typing bar moves with her
         super().moveEvent(event)
     def showEvent(self,event):
         self.update_bubble(); super().showEvent(event)
     def hideEvent(self,event):
         self.quota_resize.finish()
         self.bubble_window.hide()
-        if getattr(self,'chat_input',None) is not None: self.chat_input.hide()
+        if hasattr(self,'extensions'): self.extensions.emit('hidden')
         super().hideEvent(event)
 
     def screen_area(self):
@@ -1271,11 +974,8 @@ class Pet(PetRenderer,QWidget):
     def shutdown(self):
         self.updates.close()
         self.stop_event.set(); self.refresh_event.set(); self.timer.stop(); self.tray.hide()
-        self.request_timer.stop()
-        if self.api: self.api.stop()
-        if self.chat_input: self.chat_input.hide()
-        if self.chat_service: self.chat_service.cancel()
-        self.voice.stop(reason='退出'); self.voice_listener.stop(); self.model_download.cancel(); self.save_settings()
+        self.extensions.shutdown()
+        self.voice.stop(reason='退出'); self.save_settings()
         self.rate_client.close(); QApplication.instance().exit(0)
 
     def closeEvent(self,event):

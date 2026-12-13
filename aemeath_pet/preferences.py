@@ -78,7 +78,8 @@ class Preferences(QDialog):
         for label,value in (('底部居中','bottom'),('顶部居中 · 桌宠内','inside'),('顶部居中 · 桌宠上方','above')):anchor.addItem(label,value)
         anchor.activated.connect(lambda:pet.set_cost_float_anchor(anchor.currentData()));self.controls['turn_cost_anchor']=anchor;voice.addRow('飘字起点',anchor)
         cost_place=QHBoxLayout();cost_move=QPushButton('拖动微调位置');cost_move.clicked.connect(pet.toggle_cost_float_placer);cost_reset=QPushButton('回到预设位置');cost_reset.clicked.connect(lambda:pet.set_cost_float_offset(0,0));cost_place.addWidget(cost_move);cost_place.addWidget(cost_reset);voice.addRow('飘字位置',cost_place)
-        cost_note=QLabel('金额按本轮 token 用量和 DeepSeek 官方价格估算，含子代理和联网搜索，按北京时间区分高峰和空闲价格，法定节假日按工作日价格算，可能略高。连接插件较旧时改用前后余额差，飘字最多等 5 秒，超时不显示；在“连接 DeepSeek”页重新安装连接插件即可改用估算。选择起点会清除拖动微调；微调最多偏离起点 400 像素，靠近屏幕边缘时会自动收回。');cost_note.setWordWrap(True);voice.addRow(cost_note)
+        cost_note=QLabel('金额按本轮 token 用量和 DeepSeek 官方价格估算，含子代理和联网搜索，按北京时间区分高峰和空闲价格，法定节假日按空闲价格算（已收录 2026、2027 年的放假安排）。连接插件较旧时改用前后余额差，飘字最多等 5 秒，超时不显示；在“连接 DeepSeek”页重新安装连接插件即可改用估算。选择起点会清除拖动微调；微调最多偏离起点 400 像素，靠近屏幕边缘时会自动收回。');cost_note.setWordWrap(True);voice.addRow(cost_note)
+        self.peak_section(voice)
         voice.section('桌面',self.preview('desk'))
         icon_style=QComboBox();icon_style.addItem('APP 小标','badged');icon_style.addItem('纯净图标','clean')
         icon_style.currentIndexChanged.connect(lambda:self.change('tray_icon_style',icon_style.currentData()));self.controls['tray_icon_style']=icon_style;voice.addRow('底部栏与托盘图标',icon_style)
@@ -114,19 +115,9 @@ class Preferences(QDialog):
         note=QLabel('表情会等台词说完再切换：单次播放的 GIF 停在最后一帧，循环的继续循环。台词一旦开始就会完整说完：说话时点她、双击、拖动或递奶茶，动作照常，只是这次不出声，原来的台词继续；动作结束后，这句台词的表情会回来，直到说完。任务进度变化时表情立即切换，正在说的台词继续说完。等候中的台词如果对应的表情已经结束，就不再补播。多会话完成提醒依次播放；思考默认每轮只播一次。只有主动试听、停止声音、静音和全屏隐藏会中断台词。'); note.setWordWrap(True); voice.addRow(note)
         # 拓展功能: optional features (community requests and later additions), all off by default, listed in the
         # extension center (extension_center.py). One switch each; a feature that needs another asks before switching it on.
-        from .voice_page import VoicePage
-        from .interface_page import InterfacePage
-        from .typing_page import TypingPage
-        from .chat_model_page import ChatModelPage
+        # Their settings pages come with their packages: the center adds each one once its package is loaded.
         from .extension_center import ExtensionCenter
         self.extensions=ExtensionCenter(self); self.tabs.addTab(self.extensions,'拓展功能')
-        self.voice_page=VoicePage(self,self.extension_tab('语音指令'))
-        self.interface_page=InterfacePage(self,self.extension_tab('外部程序接口'))
-        self.typing_page=TypingPage(self,self.extension_tab('打字输入框'))
-        self.chat_model_page=ChatModelPage(self,self.extension_tab('对话模型'))
-        # On and off is the center's switch (with its dependency checks), not a second one on each settings page.
-        for page in (self.voice_page,self.interface_page,self.typing_page,self.chat_model_page):
-            page.enabled.setVisible(False); page.enabled.toggled.connect(lambda _:self.extensions.refresh())
         transfer=self.tab('保存与迁移')
         transfer.section('保存')
         note=QLabel('修改会自动保存。你也可以立即保存快照，或把 GIF、字体、已绑定音频和配置一起打包。便携包还包含 Windows 运行程序。'); note.setWordWrap(True); transfer.addRow(note)
@@ -207,6 +198,47 @@ class Preferences(QDialog):
         if (width,height)==(self.width(),self.height()): return
         self.resize(width,height); g=self.frameGeometry()
         self.move(max(screen.left(),min(g.left(),screen.right()+1-g.width())),max(screen.top(),min(g.top(),screen.bottom()+1-g.height())))
+    def peak_section(self,page):
+        """峰谷时刻: the mark beside her that shows whether DeepSeek bills peak or off-peak prices now."""
+        from .peak_badge import STYLES
+        page.section('峰谷时刻')
+        shown=QCheckBox('在桌宠旁显示峰谷时刻'); shown.toggled.connect(lambda value:self.change('peak_badge',value)); self.controls['peak_badge']=shown; page.addRow(shown)
+        style=QComboBox()
+        for value,label in STYLES.items(): style.addItem(label,value)
+        style.currentIndexChanged.connect(lambda:self.change('peak_badge_style',style.currentData())); self.controls['peak_badge_style']=style; page.addRow('样式',style)
+        page.addRow('大小',self.spin('peak_badge_size',6,48,' px'))
+        place=QHBoxLayout(); place.addWidget(QLabel('横向')); place.addWidget(self.spin('peak_badge_x',0,100,' %')); place.addWidget(QLabel('纵向')); place.addWidget(self.spin('peak_badge_y',0,100,' %'))
+        reset=QPushButton('回到默认位置'); reset.clicked.connect(self.reset_peak_place); place.addWidget(reset); place.addStretch(1); page.addRow('位置',place)
+        colours=QHBoxLayout(); self.peak_color_buttons={}
+        for key,label in (('peak_badge_peak_color','高峰'),('peak_badge_valley_color','空闲')):
+            button=QPushButton(label); button.setObjectName('colorButton'); button.setToolTip('点击打开调色盘')
+            button.clicked.connect(lambda checked=False,key=key,label=label:self.choose_peak_color(key,label)); self.peak_color_buttons[key]=(button,label); colours.addWidget(button)
+        default=QPushButton('默认颜色'); default.clicked.connect(self.reset_peak_colors); colours.addWidget(default)
+        other=QPushButton('预览另一种状态'); other.setToolTip('5 秒内显示与现在相反的状态，方便检查颜色'); other.clicked.connect(lambda:self.pet.peak_badge.preview_other(5)); colours.addWidget(other)
+        colours.addStretch(1); page.addRow('颜色',colours)
+        self.peak_now=QLabel(); self.peak_now.setWordWrap(True); page.addRow('现在',self.peak_now)
+        note=QLabel('按 DeepSeek 官方价格页的规则：北京时间周一至周五 9:00–12:00、14:00–18:00 为高峰时段，其余时间（含周末和法定节假日全天）为空闲时段，价格是高峰的一半。'
+                    '位置是相对桌宠形象方框的百分比：横向 0% 为最左、100% 为最右，纵向 0% 为最上、100% 为最下。右键桌宠也可以显示或关闭。')
+        note.setWordWrap(True); page.addRow(note)
+    def reset_peak_place(self):
+        from .appearance import DEFAULTS
+        for key in ('peak_badge_x','peak_badge_y'): self.pet.set_option(key,DEFAULTS[key])
+        self.refresh_controls()
+    def choose_peak_color(self,key,label):
+        from PySide6.QtGui import QColor
+        from PySide6.QtWidgets import QColorDialog
+        colour=QColorDialog.getColor(QColor(self.pet.options[key]),self,f'峰谷时刻 · {label}颜色')
+        if colour.isValid(): self.change(key,colour.name()); self.paint_peak_buttons()
+    def reset_peak_colors(self):
+        from .appearance import DEFAULTS
+        for key in ('peak_badge_peak_color','peak_badge_valley_color'): self.change(key,DEFAULTS[key])
+        self.paint_peak_buttons()
+    def paint_peak_buttons(self):
+        from . import peak_hours
+        for key,(button,label) in self.peak_color_buttons.items():
+            colour=self.pet.options[key]
+            button.setText(f'{label} {colour.upper()}'); button.setStyleSheet(f'QPushButton{{border-left:16px solid {colour};padding-left:8px;}}')
+        self.peak_now.setText(peak_hours.describe(peak_hours.status()))
     def line_style(self,kind):
         """Bold and italic switches and a colour button for one floating-text line."""
         row=QHBoxLayout(); row.setSpacing(10)
@@ -249,8 +281,12 @@ class Preferences(QDialog):
 
     def tab(self,title):
         page=Page(); self.tabs.addTab(page.scroll,title); return page
-    def extension_tab(self,title):
-        page=Page(); self.extensions.add_settings(title,page.scroll); return page
+    def new_page(self):
+        """An empty settings page (a 拓展功能 package fills it with its own controls)."""
+        return Page()
+    def page_added(self,scroll):
+        for combo in scroll.findChildren(QComboBox): widen(combo)
+        if self.isVisible(): QTimer.singleShot(0,self.fit_pages)
     def install_bridge(self):
         from .integration_setup import install
         self.status.setText('正在安装连接插件…')
@@ -287,10 +323,10 @@ class Preferences(QDialog):
             elif isinstance(control,QCheckBox): control.setChecked(bool(value))
             else: control.setText(value)
         self.top.setChecked(self.pet.on_top); self.notes.setChecked(self.pet.show_notes); self.pack.setCurrentIndex(max(0,self.pack.findData(self.pet.pack)))
-        self.refresh_threads(); self.size_control.refresh(); self.editor.update_timing(); self.paint_color_buttons()
+        self.refresh_threads(); self.size_control.refresh(); self.editor.update_timing(); self.paint_color_buttons(); self.paint_peak_buttons()
         self.order.set_state(self.pet.options['turn_cost_order'].split(','),{k:self.pet.options['turn_cost_show_'+k] for k in ('cost','time')})
         self.connection_status.setText('当前数据目录：'+str(self.pet.monitor.home)); self.loading=False
-        self.voice_page.refresh(); self.interface_page.refresh(); self.typing_page.refresh(); self.chat_model_page.refresh(); self.extensions.refresh()
+        self.extensions.refresh_pages(); self.extensions.refresh()
         for combo in self.findChildren(QComboBox):widen(combo)
     def refresh_threads(self):
         selected=self.pet.monitor.selected; self.sessions.blockSignals(True); self.sessions.clear(); self.sessions.addItem('自动跟随最近活动（推荐）','auto')

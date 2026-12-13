@@ -2,12 +2,13 @@ import os,pathlib,subprocess,sys,shutil,json
 sys.stdout.reconfigure(encoding='utf8')
 root=pathlib.Path(__file__).resolve().parents[1]
 subprocess.run([sys.executable,str(root/'tools/package_plugin.py')],check=True)
-# The voice-command microphone helper is compiled from source into resources/voice-listener/ on every build.
-subprocess.run([sys.executable,str(root/'tools/build_mic_capture.py')],check=True)
 sys.path.insert(0,str(root))
 from aemeath_pet.paths import APP_NAME,PORTABLE_DIRNAME,VERSION
 args=[sys.executable,'-m','PyInstaller','--clean','--noconfirm','--onedir','--windowed','--name',APP_NAME,'--icon',str(root/'resources/icons/app.ico'),'--version-file',str(root/'tools/windows_version.txt'),'--paths',str(root),'--distpath',str(root/'dist'),'--workpath',str(root/'build'),'--specpath',str(root/'build')]
 for module in ('pandas','scipy','matplotlib','tkinter','PySide6.QtWebEngineCore','PySide6.QtQml'): args+=['--exclude-module',module]
+# 拓展功能 packages are downloaded later and can only use what the program carries: the 外部程序接口 needs Qt's
+# network and WebSocket modules (see also the standard modules imported in aemeath_pet/ext_host.py).
+for module in ('PySide6.QtNetwork','PySide6.QtWebSockets'): args+=['--hidden-import',module]
 args+=[str(root/'tools/run_pet.py')]
 # Do not let unrelated developer tools supply DLLs with system-library names.
 # In particular, Poppler's ICU exports versioned symbols incompatible with Qt.
@@ -29,7 +30,6 @@ shutil.copytree(root/'aemeath_pet',dest/'aemeath_pet',ignore=shutil.ignore_patte
 shutil.copytree(root/'docs',dest/'docs')
 (dest/'tools').mkdir()
 for name in ('创建桌面快捷方式.cmd','run_pet.py','create_shortcut.ps1','install_deepseek_plugin.ps1','deploy.ps1'): shutil.copy2(root/'tools'/name,dest/'tools'/name)
-shutil.copytree(root/'tools/examples',dest/'tools/examples',ignore=shutil.ignore_patterns('__pycache__','*.pyc','.token-*'))  # 外部程序接口 example (docs/extensions/external-interface.md)
 shutil.copy2(root/'一键部署.cmd',dest/'一键部署.cmd')
 shutil.copytree(root/'integrations',dest/'integrations',ignore=shutil.ignore_patterns('*.test.js'))
 # The independent helper runs outside the directory that it replaces.

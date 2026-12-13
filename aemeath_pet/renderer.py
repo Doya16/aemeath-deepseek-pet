@@ -49,7 +49,7 @@ class PetRenderer:
         self.pet_rect=QRectF((width-size)/2,4,size,size)
         # The typing bar (chat_input.py), while open, takes the quota box's place: right under her without the box,
         # otherwise under or above it as chosen in 设置 → 拓展功能 → 打字输入框.
-        chat=self.chat_slot_height(); above=bool(chat) and opts['show_quota'] and self.chat_options()['position']=='above'
+        chat=self.chat_slot_height(); above=bool(chat) and opts['show_quota'] and self.chat_input.position()=='above'
         quota_top=size+8+(chat+4 if above else 0)
         self.quota_rect=QRectF((width-bar_width)/2,quota_top,bar_width,bar_height) if opts['show_quota'] else QRectF()
         chat_top=size+8 if above or not opts['show_quota'] else self.quota_rect.bottom()+4
@@ -86,6 +86,7 @@ class PetRenderer:
             if anchor:
                 self.move(round(anchor[0]-self.pet_rect.center().x()*self.scale_factor),round(anchor[1]-self.pet_rect.bottom()*self.scale_factor)); self.clamp_position()
         self.lock_button.position_on_pet()
+        if hasattr(self,'peak_badge'): self.peak_badge.position_on_pet()
         self.pointer_mode.refresh()
         self.setToolTip(self.quota_details()); self.update_bubble(); self.size_changed.emit()
 
